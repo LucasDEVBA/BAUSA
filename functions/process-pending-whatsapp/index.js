@@ -40,14 +40,52 @@ const httpRequest = (url, options, postData) => {
     // sequenciais (atleta + responsável) com retry interno do Z-API.
     // O timeout antigo de 30s causava lead_processing_failed mesmo quando
     // Z-API confirmava entrega — gerando duplicação no próximo cron.
-    req.setTimeout(90000, () => {
+    const timeoutMs = options.timeoutMs || 90000;
+    req.setTimeout(timeoutMs, () => {
       req.destroy();
-      reject(new Error('Request timeout (90s)'));
+      reject(new Error(`Request timeout (${timeoutMs / 1000}s)`));
     });
 
     if (postData) req.write(postData);
     req.end();
   });
+};
+
+// ─── Gate de conexão Z-API (incidente 13/11 → 08/12/2026) ──────────────────
+// Com a assinatura da Z-API vencida, este scheduler seguiu marcando
+// whatsapp_sent_at (o CAS marca ANTES de enviar) e 22 leads aprovados nunca
+// receberam a mensagem inicial — a fila parecia vazia. Agora o tick só segue
+// com a instância comprovadamente de pé. FAIL-CLOSED: qualquer dúvida (erro,
+// timeout, resposta ilegível) = desconectada → não marca, não envia; os leads
+// continuam na fila para o próximo tick. Quem tem as credenciais é o
+// send-whatsapp (GET ?action=status). Guard: tests/zapi-status-gate.test.js
+const ZAPI_STATUS_TIMEOUT_MS = 20000;
+// send-whatsapp devolve 503 quando a Z-API recusou e nada foi entregue.
+const HTTP_ZAPI_INDISPONIVEL = 503;
+
+const verificarZapiConectada = async () => {
+  try {
+    const url = new URL(SEND_WHATSAPP_URL);
+    url.searchParams.set('action', 'status');
+    const result = await httpRequest(url.toString(), {
+      method: 'GET',
+      headers: { 'x-webhook-secret': WEBHOOK_SECRET },
+      timeoutMs: ZAPI_STATUS_TIMEOUT_MS,
+    });
+    if (result.statusCode !== 200) {
+      return { conectada: false, detalhe: `status HTTP ${result.statusCode}: ${String(result.body || '').substring(0, 200)}` };
+    }
+    const data = JSON.parse(result.body || '{}') || {};
+    if (data.connected !== true || data.smartphoneConnected !== true) {
+      return {
+        conectada: false,
+        detalhe: `connected=${data.connected} smartphoneConnected=${data.smartphoneConnected}${data.erro ? ` (${data.erro})` : ''}`,
+      };
+    }
+    return { conectada: true, detalhe: 'Z-API conectada' };
+  } catch (e) {
+    return { conectada: false, detalhe: `falha ao consultar o status: ${e.message}` };
+  }
 };
 
 // ─── Intervalos configuráveis (editáveis pelo CEO em /automacoes) ──────────
@@ -209,7 +247,7 @@ const fetchPendingLeads = async () => {
 //
 // Retorna true se foi a instância que efetivamente marcou (única
 // autorizada a enviar). Retorna false caso contrário.
-const markWhatsAppSent = async (submissionId, email, athleteName) => {
+const markWhatsAppSent = async (submissionId, email, athleteName, sentAt) => {
   let url;
   if (submissionId) {
     url = `${SUPABASE_URL}/rest/v1/form_submissions`
@@ -223,7 +261,7 @@ const markWhatsAppSent = async (submissionId, email, athleteName) => {
   }
 
   const postData = JSON.stringify({
-    whatsapp_sent_at: new Date().toISOString(),
+    whatsapp_sent_at: sentAt,
   });
 
   const result = await httpRequest(url, {
@@ -246,6 +284,44 @@ const markWhatsAppSent = async (submissionId, email, athleteName) => {
   try {
     const updated = JSON.parse(result.body || '[]');
     return Array.isArray(updated) && updated.length > 0;
+  } catch {
+    return false;
+  }
+};
+
+// ─── Desfazer o CAS quando a Z-API recusou e NADA foi entregue ─────────────
+// Só para a recusa CONFIRMADA pelo send-whatsapp (503 + zapi_indisponivel):
+// aí não existe entrega a duplicar e o lead volta à fila em vez de queimar.
+// Filtra pelo id E pelo timestamp que ESTA execução gravou — nunca apaga
+// uma marcação de outra execução. Resposta ambígua (timeout, 5xx) NÃO desfaz.
+const desfazerMarcacaoWhatsApp = async (submissionId, sentAt) => {
+  if (!submissionId || !sentAt) return false;
+  const url = `${SUPABASE_URL}/rest/v1/form_submissions`
+    + `?id=eq.${encodeURIComponent(submissionId)}`
+    + `&whatsapp_sent_at=eq.${encodeURIComponent(sentAt)}`;
+  const result = await httpRequest(url, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'apikey': SUPABASE_SERVICE_KEY,
+      'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+      'Content-Profile': SUPABASE_SCHEMA,
+      'Prefer': 'return=representation',
+    },
+  }, JSON.stringify({ whatsapp_sent_at: null }));
+  if (result.statusCode >= 400) {
+    throw new Error(`Supabase PATCH desfazer: ${result.statusCode} ${result.body}`);
+  }
+  const updated = JSON.parse(result.body || '[]');
+  return Array.isArray(updated) && updated.length > 0;
+};
+
+// Recusa CONFIRMADA: 503 com zapi_indisponivel no corpo. Um 503 do próprio
+// Cloud Run (sem esse corpo) é ambíguo — a função pode ter enviado antes de cair.
+const zapiRecusouConfirmado = (statusCode, body) => {
+  if (statusCode !== HTTP_ZAPI_INDISPONIVEL) return false;
+  try {
+    return (JSON.parse(body || '{}') || {}).zapi_indisponivel === true;
   } catch {
     return false;
   }
@@ -320,6 +396,7 @@ const triggerWhatsApp = async (lead) => {
     statusCode: result.statusCode,
     body: result.body.substring(0, 300),
     messageType,
+    zapiRecusou: zapiRecusouConfirmado(result.statusCode, result.body),
   };
 };
 
@@ -426,6 +503,22 @@ functions.http('processPendingWhatsApp', async (req, res) => {
 
     log('INFO', 'scheduler_start', { timestamp: new Date().toISOString() });
 
+    // 0. Gate Z-API ANTES de qualquer CAS. Responde 200 de propósito: quem
+    // alerta a queda é o check zapi_conexao do monitor-health (e a fila
+    // parada vira fila_whatsapp_presa) — um 5xx aqui só somaria um alerta
+    // enganoso de "job falhando" ao mesmo incidente.
+    const zapi = await verificarZapiConectada();
+    if (!zapi.conectada) {
+      log('WARN', 'zapi_desconectada_tick_abortado', { detalhe: zapi.detalhe });
+      return res.status(200).send({
+        success: true,
+        aborted: true,
+        motivo: 'zapi_desconectada',
+        detalhe: zapi.detalhe,
+        processed: 0,
+      });
+    }
+
     // 1. Buscar leads pendentes
     const pendingLeads = await fetchPendingLeads();
 
@@ -460,7 +553,7 @@ functions.http('processPendingWhatsApp', async (req, res) => {
         const whatsappSentAt = new Date().toISOString();
         let marked = false;
         try {
-          marked = await markWhatsAppSent(lead.id, lead.email, lead.athlete_name);
+          marked = await markWhatsAppSent(lead.id, lead.email, lead.athlete_name, whatsappSentAt);
         } catch (markErr) {
           log('ERROR', 'cas_mark_failed', { email: lead.email, error: markErr.message });
           results.push({ email: lead.email, athlete: lead.athlete_name, status: 'error', error: `CAS mark failed: ${markErr.message}` });
@@ -476,8 +569,81 @@ functions.http('processPendingWhatsApp', async (req, res) => {
           continue;
         }
 
+        // Reativação NUNCA dispara o e-mail de timing: o lead já recebeu a
+        // comunicação do seu timing no 1º ciclo — repetir seria contraditório.
+        const isAlternativeTiming = !lead.reativacao_em &&
+          (lead.timing_status === 'muito_cedo' || lead.timing_status === 'tarde_demais');
+
         // 2b. Envia WhatsApp (template depende de timing_status)
-        const whatsappResult = await triggerWhatsApp(lead);
+        let whatsappResult;
+        try {
+          whatsappResult = await triggerWhatsApp(lead);
+        } catch (sendErr) {
+          // Ambíguo (timeout/rede): o envio pode ter saído — o CAS fica. Mas a
+          // instância pode estar travada: para o tick em vez de marcar os próximos.
+          log('ERROR', 'whatsapp_send_exception_tick_interrompido', {
+            email: lead.email,
+            error: sendErr.message,
+            restantes: pendingLeads.length - pendingLeads.indexOf(lead) - 1,
+          });
+          results.push({ email: lead.email, athlete: lead.athlete_name, status: 'error', error: sendErr.message });
+          break;
+        }
+
+        // 2b-0. Z-API recusou (assinatura/conexão) e NADA foi entregue.
+        // Reconsulta o /status: só devolve o lead à fila se a INSTÂNCIA caiu.
+        // Com a instância conectada a recusa é deste número — devolvê-lo
+        // poria o mesmo lead na frente da fila em todo tick (fila travada);
+        // nesse caso segue o caminho normal de falha (CAS fica).
+        const zapiAgora = whatsappResult.zapiRecusou ? await verificarZapiConectada() : null;
+        if (zapiAgora && zapiAgora.conectada) {
+          log('WARN', 'zapi_recusa_com_instancia_conectada', {
+            email: lead.email,
+            detalhe: 'send-whatsapp recusou mas o /status diz conectada — marcação mantida',
+          });
+        }
+        if (zapiAgora && !zapiAgora.conectada) {
+          let devolvido = false;
+          try {
+            devolvido = await desfazerMarcacaoWhatsApp(lead.id, whatsappSentAt);
+          } catch (undoErr) {
+            log('ERROR', 'cas_desfazer_falhou', { email: lead.email, error: undoErr.message });
+          }
+          log('WARN', 'zapi_desconectada_tick_interrompido', {
+            email: lead.email,
+            devolvidoAFila: devolvido,
+            restantes: pendingLeads.length - pendingLeads.indexOf(lead) - 1,
+          });
+          await registrarRunSistema({
+            automacaoId: isAlternativeTiming ? RUN_WHATSAPP_TIMING_ALT_ID : RUN_WHATSAPP_INICIAL_ID,
+            ok: false,
+            lead,
+            acoes: [{
+              tipo: isAlternativeTiming ? 'whatsapp_timing_alt' : 'whatsapp_inicial',
+              status: 'falha',
+              detalhe: `Z-API indisponível — não entregue; ${devolvido ? 'lead devolvido à fila' : 'marcação NÃO desfeita'}`,
+            }],
+          });
+          if (!devolvido) {
+            await triggerSyncLeads({ ...lead, whatsapp_sent_at: whatsappSentAt });
+            // O lead NÃO volta à fila: o e-mail de timing não teria outra
+            // chance de sair — mantém o comportamento anterior (sai sempre).
+            if (isAlternativeTiming) {
+              try {
+                await triggerEmail(lead);
+              } catch (emailErr) {
+                log('WARN', 'email_send_failed', { email: lead.email, error: emailErr.message });
+              }
+            }
+          }
+          results.push({
+            email: lead.email,
+            athlete: lead.athlete_name,
+            status: devolvido ? 'zapi_indisponivel_devolvido' : 'failed_after_cas',
+            error: 'Z-API indisponível',
+          });
+          break;
+        }
 
         log('INFO', 'whatsapp_result', {
           email: lead.email,
@@ -488,10 +654,6 @@ functions.http('processPendingWhatsApp', async (req, res) => {
         // 2b-bis. Para timing alternativo (muito_cedo / tarde_demais),
         // dispara também o email correspondente. Para 'ideal' o email
         // de boas-vindas já foi enviado no fluxo de INSERT do form.
-        // Reativação NUNCA dispara o e-mail de timing: o lead já recebeu a
-        // comunicação do seu timing no 1º ciclo — repetir seria contraditório.
-        const isAlternativeTiming = !lead.reativacao_em &&
-          (lead.timing_status === 'muito_cedo' || lead.timing_status === 'tarde_demais');
         if (isAlternativeTiming) {
           try {
             const emailResult = await triggerEmail(lead);
@@ -545,6 +707,17 @@ functions.http('processPendingWhatsApp', async (req, res) => {
             status: 'failed_after_cas',
             error: `HTTP ${whatsappResult.statusCode}`,
           });
+        }
+
+        // 5xx ambíguo (send-whatsapp caiu/travou): o CAS deste lead fica
+        // (pode ter saído), mas os próximos NÃO são marcados — ficam na fila.
+        if (whatsappResult.statusCode >= 500) {
+          log('WARN', 'send_whatsapp_5xx_tick_interrompido', {
+            email: lead.email,
+            statusCode: whatsappResult.statusCode,
+            restantes: pendingLeads.length - pendingLeads.indexOf(lead) - 1,
+          });
+          break;
         }
 
         // 2c. Delay entre leads (45-60s aleatório para anti-ban)

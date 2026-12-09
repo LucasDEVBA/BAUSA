@@ -157,8 +157,14 @@ test('automation-engine: enviar_whatsapp_custom reaplica a classe QUENTE/MORNO',
       `fora de QUENTE/MORNO antes de qualquer POST — FRIO NUNCA recebe, ` +
       `nem mensagem custom (incidente 2026-05-15).`,
   );
+  // O POST pode ser direto (httpRequest) ou pelo helper com o gate Z-API
+  // (postSendWhatsapp, 2026-12). Um dos dois TEM de existir no bloco — sem
+  // POST achado o teste falha, nunca passa no vazio.
+  const posicoesPost = [bloco.indexOf('postSendWhatsapp('), bloco.indexOf('httpRequest')]
+    .filter((i) => i >= 0);
+  assert.ok(posicoesPost.length > 0, 'POST ao send-whatsapp não encontrado no bloco custom.');
   assert.ok(
-    bloco.indexOf(`['QUENTE', 'MORNO'].includes(`) < bloco.indexOf('httpRequest'),
+    bloco.indexOf(`['QUENTE', 'MORNO'].includes(`) < Math.min(...posicoesPost),
     `INVARIANTE VIOLADO: a checagem de classe da ação custom deve vir ` +
       `ANTES do POST ao send-whatsapp.`,
   );

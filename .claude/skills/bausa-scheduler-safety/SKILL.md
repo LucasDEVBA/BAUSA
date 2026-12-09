@@ -25,6 +25,7 @@ Todo scheduler que envia mensagem a lead DEVE filtrar:
 4. **CAS atômico ANTES do envio:** marcar `<coluna>_sent_at=NOW()` com filtro `&<coluna>_sent_at=is.null` no PATCH. Se 0 rows atualizadas → outra instância venceu → PULAR. Marcar antes de chamar a Z-API (se o envio falhar depois, o lead não é reprocessado — preferível a duplicar).
 5. **`meeting_scheduled IS NOT TRUE`** nos follow-ups (quem agendou reunião não recebe cobrança de agendamento).
 6. **Horário seguro** (quando implementado): não disparar fora da janela configurada.
+7. **Gate de conexão Z-API ANTES do CAS** (incidente 13/11→08/12/2026: assinatura vencida, 74 envios marcados sem entrega, 22 leads sem a inicial). No início do tick, `verificarZapiConectada()` consulta `send-whatsapp` `GET ?action=status`; se `connected !== true || smartphoneConnected !== true` (ou a chamada falhar) → log `zapi_desconectada_tick_abortado` e `return` SEM CAS. Fail-closed. Se o `send-whatsapp` devolver **503** no meio do tick (Z-API recusou e NENHUM destinatário pode ter recebido) → reconsulta o `/status`: instância fora → desfaz o CAS DESTE lead (filtro `id` + o timestamp exato desta execução) e `break`; instância conectada → a recusa é do número, a marcação fica (desfazer travaria a fila em todo tick). Exceção/5xx ambíguo (pode ter entregue) → o CAS fica e o tick para. Guard: `tests/zapi-status-gate.test.js` (as cópias de `verificarZapiConectada` têm de ser idênticas). Consequência de propósito: na volta da Z-API a fila acumulada sai sozinha (20/tick + anti-ban) — queda longa e o CEO não quer o lote? Pausar os jobs ANTES de reconectar.
 
 ## Guard de CI (anti-regressão) — `tests/scheduler-eligibility.test.js`
 
@@ -49,6 +50,7 @@ node --test tests/*.test.js
 - [ ] Filtro `timing_status` correto para o fluxo (ideal vs alternativo)?
 - [ ] Filtro `aprovacao_status=eq.aprovado` nos buckets de outreach inicial/retomada (e paridade nos monitores de fila)?
 - [ ] CAS atômico antes do envio (não depois)?
+- [ ] Gate Z-API (`verificarZapiConectada`) antes do primeiro CAS; no 503 do send-whatsapp, reconsulta o `/status` antes de desfazer o CAS e `break`?
 - [ ] `node --test tests/*.test.js` passa? Se adicionou scheduler, adicionou teste ao guard?
 - [ ] Idempotente (re-tick não duplica)?
 - [ ] Respeita horário seguro?

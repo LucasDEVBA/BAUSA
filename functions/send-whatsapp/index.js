@@ -139,13 +139,100 @@ const healBrDdiAusente = (phone, addressCountry) => {
   return phone;
 };
 
+// ─── Z-API indisponível (incidente 13/11 → 08/12/2026) ─────────
+// Com a assinatura vencida, a Z-API respondia "To continue sending a message,
+// you must subscribe to this instance again" e esta função devolvia 200 —
+// quem chamou registrava sucesso e 74 envios sumiram sem entrega. Erro de
+// assinatura/conexão é falha da INSTÂNCIA (nenhum destinatário recebe), não
+// do número: precisa virar não-2xx para o chamador saber.
+// Guard: tests/zapi-status-gate.test.js
+const ZAPI_INDISPONIVEL_RE =
+  /subscribe to this instance again|not connected|disconnected|restore the session|instance not found/i;
+const HTTP_ZAPI_INDISPONIVEL = 503;
+const ZAPI_STATUS_TIMEOUT_MS = 10000;
+
+// Lê a resposta de um envio. Olha o CORPO além do status HTTP: o erro de
+// assinatura pode vir com qualquer código, inclusive 200. "Instância fora" é
+// só o DEFINITIVO (texto de assinatura/conexão, 401, 403): um 5xx pode ser
+// passageiro e até ter entregado — continua falha comum do destinatário.
+const interpretarRespostaZapi = (statusCode, body) => {
+  const texto = String(body || '');
+  let parsed = null;
+  try {
+    parsed = JSON.parse(texto);
+  } catch {
+    parsed = null;
+  }
+  const erroZapi = parsed && typeof parsed === 'object' && parsed.error ? String(parsed.error) : '';
+  const zapiIndisponivel =
+    ZAPI_INDISPONIVEL_RE.test(erroZapi || texto) || statusCode === 401 || statusCode === 403;
+
+  if (statusCode >= 400 || erroZapi || zapiIndisponivel || !parsed) {
+    return {
+      success: false,
+      zapiIndisponivel,
+      error: `Z-API HTTP ${statusCode}: ${texto.substring(0, 300)}`,
+    };
+  }
+  return { success: true, response: parsed };
+};
+
+// GET ?action=status — estado REAL da instância para os schedulers decidirem,
+// ANTES do CAS, se vale a pena marcar e enviar. As credenciais da Z-API ficam
+// só aqui (os schedulers não as têm): o endpoint é a menor mudança segura.
+// Fail-closed e autenticado aqui mesmo (não depende da posição do ramo no
+// handler, cujo check histórico é fail-open sem secret configurado).
+const responderStatusZapi = async (req, res) => {
+  if (!WEBHOOK_SECRET || req.headers['x-webhook-secret'] !== WEBHOOK_SECRET) {
+    log('WARN', 'zapi_status_sem_secret');
+    return res.status(401).send({ success: false, error: 'Unauthorized' });
+  }
+  if (!ZAPI_INSTANCE_ID || !ZAPI_TOKEN || !ZAPI_CLIENT_TOKEN) {
+    log('ERROR', 'zapi_status_sem_config');
+    return res.status(HTTP_ZAPI_INDISPONIVEL).send({
+      success: false, connected: false, smartphoneConnected: false,
+      error: 'Variáveis Z-API não configuradas',
+    });
+  }
+
+  try {
+    const result = await httpRequest(
+      `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/status`,
+      { method: 'GET', headers: { 'Client-Token': ZAPI_CLIENT_TOKEN }, timeoutMs: ZAPI_STATUS_TIMEOUT_MS },
+    );
+    let data = {};
+    try {
+      data = JSON.parse(result.body || '{}') || {};
+    } catch {
+      data = {};
+    }
+    const respostaOk = result.statusCode < 400;
+    const status = {
+      success: true,
+      zapiHttpStatus: result.statusCode,
+      connected: respostaOk && data.connected === true,
+      smartphoneConnected: respostaOk && data.smartphoneConnected === true,
+      erro: data.error ? String(data.error).substring(0, 200) : null,
+    };
+    const conectada = status.connected && status.smartphoneConnected;
+    log(conectada ? 'INFO' : 'WARN', 'zapi_status', status);
+    return res.status(200).send(status);
+  } catch (error) {
+    log('ERROR', 'zapi_status_falhou', { error: error.message });
+    return res.status(502).send({
+      success: false, connected: false, smartphoneConnected: false,
+      error: `Z-API sem resposta: ${error.message}`,
+    });
+  }
+};
+
 // ─── Enviar mensagem de texto via Z-API (/send-text) ──────────
 const sendMessage = async (phone, message) => {
   const formattedPhone = formatPhone(phone);
 
   if (!formattedPhone) {
     log('WARN', 'invalid_phone', { phone });
-    return { success: false, error: 'Número inválido' };
+    return { success: false, naoTentado: true, error: 'Número inválido' };
   }
 
   const url = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-text`;
@@ -176,11 +263,7 @@ const sendMessage = async (phone, message) => {
     body: result.body.substring(0, 300),
   });
 
-  if (result.statusCode >= 400) {
-    return { success: false, error: `Z-API HTTP ${result.statusCode}: ${result.body}` };
-  }
-
-  return { success: true, response: JSON.parse(result.body) };
+  return interpretarRespostaZapi(result.statusCode, result.body);
 };
 
 // ─── Enviar mensagem com link preview via Z-API (/send-link) ──
@@ -189,7 +272,7 @@ const sendLink = async (phone, message, linkUrl, title, linkDescription, image) 
 
   if (!formattedPhone) {
     log('WARN', 'invalid_phone', { phone });
-    return { success: false, error: 'Número inválido' };
+    return { success: false, naoTentado: true, error: 'Número inválido' };
   }
 
   const url = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-link`;
@@ -225,11 +308,7 @@ const sendLink = async (phone, message, linkUrl, title, linkDescription, image) 
     body: result.body.substring(0, 300),
   });
 
-  if (result.statusCode >= 400) {
-    return { success: false, error: `Z-API HTTP ${result.statusCode}: ${result.body}` };
-  }
-
-  return { success: true, response: JSON.parse(result.body) };
+  return interpretarRespostaZapi(result.statusCode, result.body);
 };
 
 // ─── Enviar imagem com legenda via Z-API (/send-image) ───────
@@ -241,7 +320,7 @@ const sendImage = async (phone, imageUrl, caption) => {
 
   if (!formattedPhone) {
     log('WARN', 'invalid_phone', { phone });
-    return { success: false, error: 'Número inválido' };
+    return { success: false, naoTentado: true, error: 'Número inválido' };
   }
 
   const url = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-image`;
@@ -273,11 +352,7 @@ const sendImage = async (phone, imageUrl, caption) => {
     body: result.body.substring(0, 300),
   });
 
-  if (result.statusCode >= 400) {
-    return { success: false, error: `Z-API HTTP ${result.statusCode}: ${result.body}` };
-  }
-
-  return { success: true, response: JSON.parse(result.body) };
+  return interpretarRespostaZapi(result.statusCode, result.body);
 };
 
 // ─── Link de agendamento ─────────────────────────────────────
@@ -718,6 +793,11 @@ functions.http('sendWhatsApp', async (req, res) => {
     }
   }
 
+  // Consulta de estado: nunca envia nada — responde antes de qualquer envio.
+  if (req.method === 'GET' && req.query && req.query.action === 'status') {
+    return responderStatusZapi(req, res);
+  }
+
   const startTime = Date.now();
 
   try {
@@ -806,6 +886,16 @@ functions.http('sendWhatsApp', async (req, res) => {
         result = await sendMessage(payload.phone, payload.customMessage);
       }
       const durationMs = Date.now() - startTime;
+      if (!result.success && result.zapiIndisponivel) {
+        log('ERROR', 'zapi_indisponivel_envio_falhou', { phone, durationMs, custom: true });
+        return res.status(HTTP_ZAPI_INDISPONIVEL).send({
+          success: false,
+          zapi_indisponivel: true,
+          error: 'Z-API indisponível (assinatura ou conexão) — nada foi entregue',
+          results: [{ to: 'custom', ...result }],
+          durationMs,
+        });
+      }
       log('INFO', 'custom_message_sent', {
         phone,
         durationMs,
@@ -873,19 +963,28 @@ functions.http('sendWhatsApp', async (req, res) => {
       // Números diferentes: envia para ambos
 
       // 1. Mensagem para o atleta
+      let zapiCaiu = false;
       if (data.athlete_whatsapp) {
         const athleteResult = await sendMessage(data.athlete_whatsapp, athleteMsg);
         results.push({ to: 'athlete', ...athleteResult });
+        zapiCaiu = athleteResult.zapiIndisponivel === true;
 
         // Delay anti-ban: 20-30 segundos aleatório
-        if (data.guardian_whatsapp) {
+        if (data.guardian_whatsapp && !zapiCaiu) {
           const randomDelay = 20000 + Math.floor(Math.random() * 10000);
           await delay(randomDelay);
         }
       }
 
-      // 2. Mensagem para o responsável (com link preview personalizado)
-      if (data.guardian_whatsapp) {
+      // 2. Mensagem para o responsável (com link preview personalizado).
+      // Instância fora no envio anterior → o responsável também não receberia.
+      if (data.guardian_whatsapp && zapiCaiu) {
+        log('WARN', 'zapi_indisponivel_responsavel_pulado', { email: data.email });
+        results.push({
+          to: 'guardian', success: false, naoTentado: true, zapiIndisponivel: true,
+          error: 'Pulado: Z-API indisponível no envio ao atleta',
+        });
+      } else if (data.guardian_whatsapp) {
         const guardianResult = await sendLink(
           data.guardian_whatsapp,
           guardianMsg,
@@ -901,6 +1000,27 @@ functions.http('sendWhatsApp', async (req, res) => {
     const durationMs = Date.now() - startTime;
     const successCount = results.filter(r => r.success).length;
     const failCount = results.filter(r => !r.success).length;
+
+    // 503 = garantia de que NADA saiu: todo destinatário foi recusado pela
+    // instância ou nem chegou a ser tentado (telefone inválido, pulado). O
+    // chamador DESFAZ o CAS com isso — um 5xx/2xx ambíguo em qualquer
+    // destinatário (pode ter entregue) segue 200 para não duplicar ninguém.
+    const nadaSaiu = results.length > 0 && results.every(r => r.zapiIndisponivel || r.naoTentado);
+    if (nadaSaiu && results.some(r => r.zapiIndisponivel)) {
+      log('ERROR', 'zapi_indisponivel_envio_falhou', {
+        email: data.email,
+        athlete: data.athlete_name,
+        messageType,
+        durationMs,
+      });
+      return res.status(HTTP_ZAPI_INDISPONIVEL).send({
+        success: false,
+        zapi_indisponivel: true,
+        error: 'Z-API indisponível (assinatura ou conexão) — nada foi entregue',
+        results,
+        durationMs,
+      });
+    }
 
     log('INFO', 'whatsapp_complete', {
       email: data.email,
