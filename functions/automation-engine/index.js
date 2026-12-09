@@ -104,6 +104,55 @@ const httpRequest = (url, options, postData) => {
 // ─── Delay entre envios (anti-ban) ──────────────────────────────
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// ─── Gate de conexão Z-API (incidente 13/11 → 08/12/2026) ──────────────────
+// A ação enviar_whatsapp marca a coluna *_sent_at do lead ANTES de enviar
+// (CAS) — com a Z-API fora, o lead "queimava" igual nos schedulers. Run com
+// ação de WhatsApp só é claimado com a instância comprovadamente de pé; senão
+// é ADIADO sem claim (mesmo padrão do teto de IA): não gasta tentativa nem
+// CAS de lead e roda quando a Z-API voltar. Status consultado no máximo 1x
+// por tick, e só se a fila tiver run de WhatsApp. FAIL-CLOSED: qualquer
+// dúvida = desconectada. Guard: tests/zapi-status-gate.test.js
+const ZAPI_STATUS_TIMEOUT_MS = 20000;
+// send-whatsapp devolve 503 quando a Z-API recusou e nada foi entregue.
+const HTTP_ZAPI_INDISPONIVEL = 503;
+const ACOES_WHATSAPP = new Set(['enviar_whatsapp', 'enviar_whatsapp_custom']);
+
+const verificarZapiConectada = async () => {
+  try {
+    const url = new URL(SEND_WHATSAPP_URL);
+    url.searchParams.set('action', 'status');
+    const result = await httpRequest(url.toString(), {
+      method: 'GET',
+      headers: { 'x-webhook-secret': WEBHOOK_SECRET },
+      timeoutMs: ZAPI_STATUS_TIMEOUT_MS,
+    });
+    if (result.statusCode !== 200) {
+      return { conectada: false, detalhe: `status HTTP ${result.statusCode}: ${String(result.body || '').substring(0, 200)}` };
+    }
+    const data = JSON.parse(result.body || '{}') || {};
+    if (data.connected !== true || data.smartphoneConnected !== true) {
+      return {
+        conectada: false,
+        detalhe: `connected=${data.connected} smartphoneConnected=${data.smartphoneConnected}${data.erro ? ` (${data.erro})` : ''}`,
+      };
+    }
+    return { conectada: true, detalhe: 'Z-API conectada' };
+  } catch (e) {
+    return { conectada: false, detalhe: `falha ao consultar o status: ${e.message}` };
+  }
+};
+
+// A automação envia WhatsApp em algum passo/ação? (fluxo por passos ou legado)
+const contemAcaoWhatsapp = (auto) => {
+  if (!auto) return false;
+  // Mesmo critério do processRun para escolher passos vs legado.
+  const passos = Array.isArray(auto.passos) ? auto.passos : [];
+  const acoes = passos.length > 0
+    ? passos.filter((p) => p && p.tipo === 'acao' && p.acao).map((p) => p.acao)
+    : (auto.acoes || []);
+  return acoes.some((a) => a && ACOES_WHATSAPP.has(a.tipo));
+};
+
 // ─── Cliente Gemini resiliente (ação ia_prompt) ─────────────────
 // Port do padrão validado do qualify-lead (chamarModeloGemini +
 // callGeminiWithResilience): retry com backoff+jitter em transitórios
@@ -874,12 +923,75 @@ const checkWhatsappEligibility = (submission, template) => {
 // CAS canônico no LEAD (padrão markWhatsAppSent/markFollowupSent): marca a
 // coluna ANTES do envio com filtro `=is.null` — 0 rows = outra instância
 // (ou um scheduler) venceu → pular. Falha posterior não reprocessa.
+// Devolve o timestamp gravado (truthy) ou null — o valor serve para
+// desfazer exatamente esta marcação se a Z-API recusar o envio.
 const claimLeadColumn = async (fsId, column) => {
+  const marcadoEm = new Date().toISOString();
   const updated = await sbPatch(
     `form_submissions?id=eq.${fsId}&${column}=is.null`,
-    { [column]: new Date().toISOString() }
+    { [column]: marcadoEm }
   );
-  return Array.isArray(updated) && updated.length > 0;
+  return Array.isArray(updated) && updated.length > 0 ? marcadoEm : null;
+};
+
+// Recusa CONFIRMADA da Z-API (503 + zapi_indisponivel = nada entregue):
+// devolve o lead à fila. Filtra pelo id E pelo timestamp desta execução —
+// nunca apaga marcação alheia. Falha ao desfazer só loga (o envio já falhou).
+const desfazerClaimLeadColumn = async (fsId, column, marcadoEm, runId) => {
+  try {
+    const updated = await sbPatch(
+      `form_submissions?id=eq.${fsId}&${column}=eq.${encodeURIComponent(marcadoEm)}`,
+      { [column]: null }
+    );
+    return Array.isArray(updated) && updated.length > 0;
+  } catch (e) {
+    log('ERROR', 'cas_desfazer_falhou', { runId, column, error: e.message });
+    return false;
+  }
+};
+
+// Um 503 do próprio Cloud Run (sem esse corpo) é ambíguo — não conta.
+const zapiRecusouConfirmado = (statusCode, body) => {
+  if (statusCode !== HTTP_ZAPI_INDISPONIVEL) return false;
+  try {
+    return (JSON.parse(body || '{}') || {}).zapi_indisponivel === true;
+  } catch {
+    return false;
+  }
+};
+
+// POST ao send-whatsapp com o gate do tick: qualquer falha indeterminada
+// (exceção, 5xx) marca a Z-API como fora para o RESTO do tick — os próximos
+// runs de WhatsApp são adiados sem claim em vez de queimar.
+const postSendWhatsapp = async (payload, tickState) => {
+  const headers = {
+    'Content-Type': 'application/json',
+    'Content-Length': Buffer.byteLength(payload),
+  };
+  if (WEBHOOK_SECRET) headers['x-webhook-secret'] = WEBHOOK_SECRET;
+  let result;
+  try {
+    result = await httpRequest(SEND_WHATSAPP_URL, { method: 'POST', headers, timeoutMs: 90000 }, payload);
+  } catch (e) {
+    tickState.zapi = { conectada: false, detalhe: `send-whatsapp sem resposta: ${e.message}` };
+    throw e;
+  }
+  if (result.statusCode >= 500) {
+    tickState.zapi = { conectada: false, detalhe: `send-whatsapp HTTP ${result.statusCode}` };
+  }
+  return { ...result, zapiRecusou: zapiRecusouConfirmado(result.statusCode, result.body) };
+};
+
+// A Z-API já falhou neste tick (gate ou envio anterior)?
+const zapiForaNesteTick = (tickState) => Boolean(tickState.zapi && tickState.zapi.conectada === false);
+
+// Recusa confirmada (503): reconsulta o /status para separar "a INSTÂNCIA
+// caiu" (adia o resto do tick, devolve o lead) de "recusou só este número"
+// (o tick segue; devolver o lead o poria na frente da fila em todo tick).
+const instanciaCaiuAposRecusa = async (tickState) => {
+  const agora = await verificarZapiConectada();
+  tickState.zapi = agora;
+  return !agora.conectada;
 };
 
 // tickState: estado compartilhado do tick ({ iaCalls }) — conta as execuções
@@ -949,25 +1061,36 @@ const executeAcao = async (acao, contexto, runId, tickState) => {
       return { tipo: acao.tipo, status: 'ignorado', detalhe: elig.reason };
     }
 
+    // Z-API caiu numa ação anterior DESTE run: não marca o lead à toa.
+    if (zapiForaNesteTick(tickState)) {
+      return { tipo: acao.tipo, status: 'erro', semRetry: true, detalhe: 'não enviado: Z-API indisponível neste tick' };
+    }
+
     // CAS no lead ANTES do envio — protege contra scheduler concorrente,
     // retry do run e re-disparo da mesma automação.
-    if (!(await claimLeadColumn(fsId, elig.casColumn))) {
+    const marcadoEm = await claimLeadColumn(fsId, elig.casColumn);
+    if (!marcadoEm) {
       log('INFO', 'whatsapp_skip_cas', { runId, template: p.template, casColumn: elig.casColumn });
       return { tipo: acao.tipo, status: 'ignorado', detalhe: `CAS perdido em ${elig.casColumn}` };
     }
 
     const payload = JSON.stringify({ record: submission, messageType: p.template });
-    const headers = {
-      'Content-Type': 'application/json',
-      'Content-Length': Buffer.byteLength(payload),
-    };
-    if (WEBHOOK_SECRET) headers['x-webhook-secret'] = WEBHOOK_SECRET;
-
-    const result = await httpRequest(
-      SEND_WHATSAPP_URL,
-      { method: 'POST', headers, timeoutMs: 90000 },
-      payload
-    );
+    const result = await postSendWhatsapp(payload, tickState);
+    if (result.zapiRecusou) {
+      if (!(await instanciaCaiuAposRecusa(tickState))) {
+        log('WARN', 'zapi_recusa_com_instancia_conectada', { runId, template: p.template });
+        return {
+          tipo: acao.tipo, status: 'erro', semRetry: true,
+          detalhe: 'send-whatsapp recusou com a Z-API conectada — não entregue; marcação mantida',
+        };
+      }
+      const devolvido = await desfazerClaimLeadColumn(fsId, elig.casColumn, marcadoEm, runId);
+      log('WARN', 'zapi_desconectada_whatsapp_nao_entregue', { runId, template: p.template, devolvido });
+      return {
+        tipo: acao.tipo, status: 'erro', semRetry: true,
+        detalhe: `Z-API indisponível — não entregue; ${devolvido ? 'lead devolvido à fila' : 'marcação NÃO desfeita'}`,
+      };
+    }
     if (result.statusCode >= 400) {
       throw new Error(`send-whatsapp: ${result.statusCode} ${result.body.slice(0, 300)}`);
     }
@@ -1065,17 +1188,20 @@ const executeAcao = async (acao, contexto, runId, tickState) => {
         linkImage: httpUrl(p.imagem_url),
       } : {}),
     });
-    const headers = {
-      'Content-Type': 'application/json',
-      'Content-Length': Buffer.byteLength(payload),
-    };
-    if (WEBHOOK_SECRET) headers['x-webhook-secret'] = WEBHOOK_SECRET;
-
-    const result = await httpRequest(
-      SEND_WHATSAPP_URL,
-      { method: 'POST', headers, timeoutMs: 90000 },
-      payload
-    );
+    if (zapiForaNesteTick(tickState)) {
+      return { tipo: acao.tipo, status: 'erro', semRetry: true, detalhe: 'não enviado: Z-API indisponível neste tick' };
+    }
+    const result = await postSendWhatsapp(payload, tickState);
+    if (result.zapiRecusou) {
+      const caiu = await instanciaCaiuAposRecusa(tickState);
+      log('WARN', caiu ? 'zapi_desconectada_whatsapp_nao_entregue' : 'zapi_recusa_com_instancia_conectada', { runId, custom: true });
+      return {
+        tipo: acao.tipo, status: 'erro', semRetry: true,
+        detalhe: caiu
+          ? 'Z-API indisponível — texto custom NÃO entregue'
+          : 'send-whatsapp recusou com a Z-API conectada — texto custom NÃO entregue',
+      };
+    }
     if (result.statusCode >= 400) {
       throw new Error(`send-whatsapp (custom): ${result.statusCode} ${result.body.slice(0, 300)}`);
     }
@@ -1399,6 +1525,8 @@ const processarPassos = async (run, auto, contexto, engineConfig, tickState) => 
   // Alguma ação (com possível side-effect externo) já rodou? Se sim, um erro
   // transitório num gate posterior NÃO pode ir p/ retry (re-executaria a ação).
   let acaoJaExecutada = false;
+  // Ação com erro DEFINITIVO (ex.: Z-API recusou o envio): erro sem retry.
+  let erroDefinitivo = false;
 
   for (const passo of auto.passos) {
     const tipo = passo && passo.tipo;
@@ -1471,6 +1599,7 @@ const processarPassos = async (run, auto, contexto, engineConfig, tickState) => 
           whatsappSent = true;
         }
         if (r.status === 'erro') houveErro = true;
+        if (r.semRetry) erroDefinitivo = true;
       } catch (e) {
         houveErro = true;
         const t = passo.acao && passo.acao.tipo;
@@ -1484,6 +1613,10 @@ const processarPassos = async (run, auto, contexto, engineConfig, tickState) => 
     }
   }
 
+  if (erroDefinitivo) {
+    await finishRun(run.id, 'erro', { passos: resultados, motivo: 'erro definitivo — sem retry (evita repetir as outras ações)' }, null);
+    return { outcome: 'erro', whatsappSent };
+  }
   if (houveErro) {
     await retryOrExhaust(run, engineConfig, { passos: resultados });
     return { outcome: 'erro', whatsappSent };
@@ -1540,9 +1673,12 @@ const processRun = async (run, automacoesById, engineConfig, tickState) => {
 
     const resultados = [];
     let houveErro = false;
+    let erroDefinitivo = false;
     for (const acao of auto.acoes || []) {
       try {
-        resultados.push(await executeAcao(acao, contexto, run.id, tickState));
+        const r = await executeAcao(acao, contexto, run.id, tickState);
+        resultados.push(r);
+        if (r.semRetry) erroDefinitivo = true;
       } catch (e) {
         houveErro = true;
         resultados.push({ tipo: acao.tipo, status: 'erro', detalhe: e.message });
@@ -1554,6 +1690,13 @@ const processRun = async (run, automacoesById, engineConfig, tickState) => {
     const whatsappSent = resultados.some(
       (r) => (r.tipo === 'enviar_whatsapp' || r.tipo === 'enviar_whatsapp_custom') && r.status === 'ok'
     );
+
+    // Erro definitivo (ex.: Z-API recusou): termina 'erro' SEM retry — o
+    // retry re-executaria as outras ações do run (e-mail, tarefa…).
+    if (erroDefinitivo) {
+      await finishRun(run.id, 'erro', { acoes: resultados, motivo: 'erro definitivo — sem retry (evita repetir as outras ações)' }, null);
+      return { outcome: 'erro', whatsappSent };
+    }
 
     if (houveErro) {
       await retryOrExhaust(run, engineConfig, { acoes: resultados });
@@ -1594,21 +1737,42 @@ functions.http('automationEngine', async (req, res) => {
     // 1. Materializa gatilhos de tempo
     const materialized = await materializeTimeTriggers(automacoes);
 
+    // 1b. Gate Z-API (1x por tick, só se alguma automação ativa envia WhatsApp).
+    // Fora → os runs dessas automações NEM entram na fila deste tick: ficam
+    // pendentes sem claim e sem ocupar as RUN_LIMIT vagas dos demais runs.
+    // agentCache: prompts de agents resolvidos por agent_id — 1 lookup por
+    // agent por tick (inclui o null de "indisponível" p/ não re-consultar).
+    // zapi: resultado do gate (undefined = nenhuma automação de WhatsApp ativa).
+    const tickState = { iaCalls: 0, agentCache: {}, zapi: undefined };
+    const idsWhatsapp = automacoes.filter(contemAcaoWhatsapp).map((a) => a.id);
+    if (idsWhatsapp.length > 0) {
+      tickState.zapi = await verificarZapiConectada();
+    }
+    const filtroZapi = zapiForaNesteTick(tickState)
+      ? `&automacao_id=not.in.(${idsWhatsapp.join(',')})`
+      : '';
+    if (filtroZapi) {
+      log('WARN', 'zapi_desconectada_runs_adiados', {
+        detalhe: tickState.zapi.detalhe,
+        automacoesAdiadas: idsWhatsapp.length,
+      });
+    }
+
     // 2. Fila: pendentes + erros com retry vencido + órfãos (claimados por um
     //    tick que morreu — crash/timeout — sem update há ORPHAN_MINUTES)
     const nowIso = encodeURIComponent(new Date().toISOString());
     const orphanIso = encodeURIComponent(new Date(Date.now() - ORPHAN_MINUTES * 60000).toISOString());
     const pendentes = await sbGet(
-      `automacao_runs?status=eq.pendente&select=*&order=created_at.asc&limit=${RUN_LIMIT}`
+      `automacao_runs?status=eq.pendente${filtroZapi}&select=*&order=created_at.asc&limit=${RUN_LIMIT}`
     );
     const retries = await sbGet(
       `automacao_runs?status=eq.erro&proxima_tentativa_at=lte.${nowIso}`
-      + `&tentativas=lt.${engineConfig.max_tentativas}`
+      + `&tentativas=lt.${engineConfig.max_tentativas}${filtroZapi}`
       + `&select=*&order=proxima_tentativa_at.asc&limit=${RUN_LIMIT}`
     );
     const orfaos = await sbGet(
       `automacao_runs?status=eq.executando&updated_at=lt.${orphanIso}`
-      + `&tentativas=lt.${engineConfig.max_tentativas}`
+      + `&tentativas=lt.${engineConfig.max_tentativas}${filtroZapi}`
       + `&select=*&order=updated_at.asc&limit=${RUN_LIMIT}`
     );
     if (orfaos.length > 0) log('WARN', 'orphan_runs_recovered', { count: orfaos.length });
@@ -1625,17 +1789,14 @@ functions.http('automationEngine', async (req, res) => {
     }
     if (zumbis.length > 0) log('WARN', 'zombie_runs_closed', { count: zumbis.length });
 
-    const counters = { sucesso: 0, erro: 0, ignorado: 0, skipped_cas: 0, deferred_budget: 0, deferred_ia: 0 };
-    // agentCache: prompts de agents resolvidos por agent_id — 1 lookup por
-    // agent por tick (inclui o null de "indisponível" p/ não re-consultar).
-    const tickState = { iaCalls: 0, agentCache: {} };
+    const counters = { sucesso: 0, erro: 0, ignorado: 0, skipped_cas: 0, deferred_budget: 0, deferred_ia: 0, deferred_zapi: 0 };
     const fila = [...pendentes, ...retries, ...orfaos].slice(0, RUN_LIMIT);
     for (let i = 0; i < fila.length; i++) {
       const run = fila[i];
       // Budget de wall-clock: envios de WhatsApp custam 35-60s cada — parar
       // com folga antes do timeout de 540s; o resto processa no próximo tick.
       if (Date.now() - startedAt > TICK_BUDGET_MS) {
-        counters.deferred_budget = fila.length - (counters.sucesso + counters.erro + counters.ignorado + counters.skipped_cas + counters.deferred_ia);
+        counters.deferred_budget = fila.length - (counters.sucesso + counters.erro + counters.ignorado + counters.skipped_cas + counters.deferred_ia + counters.deferred_zapi);
         log('WARN', 'tick_budget_reached', { deferred: counters.deferred_budget });
         break;
       }
@@ -1655,6 +1816,13 @@ functions.http('automationEngine', async (req, res) => {
         log('WARN', 'ia_budget_deferred', {
           runId: run.id, iaCalls: tickState.iaCalls, iaMax: IA_MAX_PER_TICK,
         });
+        continue;
+      }
+      // Gate Z-API ANTES do claim (a Z-API pode ter caído no meio do tick):
+      // run de WhatsApp é ADIADO (segue pendente/erro-retry), sem gastar
+      // tentativa nem CAS de lead. Sem resultado de gate = fora (fail-closed).
+      if (contemAcaoWhatsapp(autoDoRun) && !(tickState.zapi && tickState.zapi.conectada === true)) {
+        counters.deferred_zapi++;
         continue;
       }
       if (!(await claimRun(run))) {

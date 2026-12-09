@@ -183,6 +183,18 @@ console.log({ level: 'info', action: 'qualify_lead', submissionId, classificatio
 > nos buckets de outreach inicial/retomada. O guard `tests/scheduler-eligibility.test.js`
 > (job CI `Scheduler Eligibility Invariants`) bloqueia o merge se um filtro sumir.
 > Fluxo `ideal` ≠ fluxo `muito_cedo`/`tarde_demais` — nunca devem se misturar.
+>
+> ⚠️ **Gate Z-API antes do CAS (incidente 13/11→08/12/2026, assinatura vencida):**
+> `process-pending-whatsapp`, `process-followup-whatsapp` e a `automation-engine`
+> (runs com ação de WhatsApp) consultam `send-whatsapp` `GET ?action=status` e,
+> com `connected`/`smartphoneConnected` ≠ `true` ou erro, NÃO marcam `*_sent_at`
+> (scheduler aborta o tick; engine adia o run sem claim). O `send-whatsapp`
+> responde **503** só quando a Z-API recusou por assinatura/conexão e NENHUM
+> destinatário pode ter recebido; aí o chamador reconsulta o `/status` e, com a
+> instância fora, desfaz o CAS daquele lead e para (conectada = problema do
+> número, a marcação fica). 5xx/timeout é ambíguo: o CAS fica. Na volta da
+> Z-API a fila acumulada sai sozinha — queda longa e o CEO não quer o lote?
+> Pausar os jobs ANTES de reconectar. Guard: `tests/zapi-status-gate.test.js`.
 
 **Regra de negócio — fila WhatsApp inicial — Bucket A timing ideal (22h):**
 ```sql
