@@ -600,6 +600,39 @@ const escalar = async (lead, motivo) => {
   }
 };
 
+// ─── Chatbot de boas-vindas: quem o autônomo NÃO pode responder ──
+// (1) conversa aberta com o bot de boas-vindas; (2) o bot passou para a equipe
+// há menos de 7 dias ("uma pessoa vai continuar" — a IA não pode atropelar);
+// (3) a pessoa pediu SAIR ao bot (o M10 promete "não receberá mais mensagens
+// automáticas"). Opt-out de outros fluxos NÃO entra aqui — regra só deste bot.
+// O fluxo-engine grava o contato com o MESMO `phone` do espelho (vem do
+// zapi-inbox), então o casamento é exato.
+const JANELA_HANDOFF_BOAS_VINDAS_MS = 7 * 24 * 3600 * 1000;
+const phonesNoChatbotBoasVindas = async (phones) => {
+  if (phones.length === 0) return new Set();
+  const lista = phones.map((p) => `"${p}"`).join(',');
+  const contatos = await sbGet(
+    `fluxo_contatos?canal=eq.whatsapp&externo_id=in.(${lista})&select=id,externo_id`
+  );
+  if (contatos.length === 0) return new Set();
+  const bloqueados = new Set();
+  const porId = new Map(contatos.map((c) => [c.id, c.externo_id]));
+  const desdeHandoff = encodeURIComponent(new Date(Date.now() - JANELA_HANDOFF_BOAS_VINDAS_MS).toISOString());
+  const doBot = await sbGet(
+    `fluxo_execucoes?contato_id=in.(${[...porId.keys()].join(',')})`
+    + '&variaveis->>programa=eq.boas_vindas'
+    + '&or=(status.in.(ativa,aguardando_resposta)'
+    + `,and(status.eq.handoff,concluida_em.gte.${desdeHandoff})`
+    + ',variaveis->>motivo_fim.eq.sair,variaveis->>optout_em.not.is.null)'
+    + '&select=contato_id'
+  );
+  for (const e of doBot) {
+    const phone = porId.get(e.contato_id);
+    if (phone) bloqueados.add(phone);
+  }
+  return bloqueados;
+};
+
 // ─── Busca as conversas de lead esperando resposta ──────────────
 // Elegível = a MAIS RECENTE 1:1 é do lead (from_me=false), idade entre DEBOUNCE
 // e MAX_AGE, não é o CEO, e a mensagem ainda não foi tratada (ultimo_tratado).
@@ -631,8 +664,21 @@ const buscarConversasElegiveis = async () => {
   }
   if (candidatos.length === 0) return [];
 
+  // Conversa aberta no chatbot de boas-vindas (fluxo-engine) é DELE: dois bots
+  // respondendo a mesma pessoa = mensagem duplicada. Fail-closed: sem conseguir
+  // conferir, não responde ninguém neste tick (o próximo tenta de novo).
+  let livres;
+  try {
+    const noBoasVindas = await phonesNoChatbotBoasVindas(candidatos.map((c) => c.phone));
+    livres = candidatos.filter((c) => !noBoasVindas.has(c.phone));
+  } catch (e) {
+    log('WARN', 'boas_vindas_check_failed', { error: e.message });
+    return [];
+  }
+  if (livres.length === 0) return [];
+
   // Overrides das conversas candidatas: idempotência + 'desligado' + contadores.
-  const phones = candidatos.map((c) => `"${c.phone}"`).join(',');
+  const phones = livres.map((c) => `"${c.phone}"`).join(',');
   let overridesByPhone = new Map();
   try {
     const overrides = await sbGet(
@@ -645,7 +691,7 @@ const buscarConversasElegiveis = async () => {
   }
 
   const elegiveis = [];
-  for (const c of candidatos) {
+  for (const c of livres) {
     const ov = overridesByPhone.get(c.phone) || null;
     if (ov && ov.ultimo_tratado_message_id === c.messageId) continue; // idempotência
     if (ov && ov.modo === 'desligado') continue;                      // override desligado → nem processa
