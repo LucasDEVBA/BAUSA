@@ -2,6 +2,7 @@ import { Suspense } from "react";
 
 import { requirePapel } from "@/lib/auth";
 import { listarAgentsAtivos } from "@/lib/actions/agents";
+import { carregarPainelChatbot } from "@/lib/chatbot-boas-vindas-queries";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import type {
   SchedulerMensagens,
@@ -45,6 +46,7 @@ export default async function AutomacoesPage() {
     // Agents custom com a capacidade `automacao` — alimentam o seletor
     // "Agent (opcional)" das ações/gates de IA do builder (F5-PR2).
     agentsAutomacao,
+    chatbot,
   ] = await Promise.all([
     supabase
       .from("automacoes")
@@ -67,6 +69,8 @@ export default async function AutomacoesPage() {
       .order("created_at", { ascending: false })
       .limit(200),
     listarAgentsAtivos("automacao"),
+    // Aba Chatbot — fail-closed: erro de leitura aparece como desligado.
+    carregarPainelChatbot(supabase),
   ]);
 
   // Resolve nomes dos leads/atletas referenciados pelos runs (aba Execuções)
@@ -201,6 +205,7 @@ export default async function AutomacoesPage() {
       transcricaoCfg={transcricaoCfg}
       cacCfg={cacCfg}
       npsCfg={npsCfg}
+      chatbot={chatbot}
       // Server Component dinâmico (force-dynamic): timestamp de request-time é
       // intencional — âncora da janela "últimos 7 dias" dos KPIs de execução.
       // eslint-disable-next-line react-hooks/purity
