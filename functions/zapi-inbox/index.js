@@ -524,7 +524,7 @@ async function tentarVinculoAutomatico(g) {
 // (pode continuar um em andamento). Mandamos as duas — o motor sabe qual é
 // qual e tem o gate de escopo. Erro aqui NUNCA sobe: o webhook já respondeu
 // pelo que importa (a mensagem gravada).
-async function encaminharParaFluxos({ externoId, texto, nome, dedupeKey, ehGrupo }) {
+async function encaminharParaFluxos({ externoId, texto, nome, dedupeKey, ehGrupo, tipo }) {
   if (!FLUXO_ENGINE_URL || !WEBHOOK_SECRET) return;
   const enviar = async (evento) => {
     const payload = JSON.stringify({ evento });
@@ -542,7 +542,9 @@ async function encaminharParaFluxos({ externoId, texto, nome, dedupeKey, ehGrupo
       payload,
     );
   };
-  const base = { canal: 'whatsapp', externoId, texto, nome, ehGrupo };
+  // `tipo` (text/audio/image/…) deixa o chatbot de boas-vindas distinguir um
+  // áudio (chama a equipe) de uma figurinha ou reação (ignora).
+  const base = { canal: 'whatsapp', externoId, texto, nome, ehGrupo, tipo: tipo || null };
   try {
     // Continuar conversa em andamento tem prioridade sobre abrir uma nova.
     await enviar({ ...base, resposta: true });
@@ -683,6 +685,7 @@ functions.http('zapiInbox', async (req, res) => {
         nome: row.sender_name || null,
         dedupeKey: row.message_id,
         ehGrupo: false,
+        tipo: row.tipo || null,
       });
     }
 
