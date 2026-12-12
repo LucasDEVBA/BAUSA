@@ -17,10 +17,15 @@
  *   • Bloco de IA SEMPRE tem fallback textual — IA fora do ar não trava fluxo.
  *   • Anti-loop: teto de blocos por ciclo (um `proximo_id` circular não roda
  *     para sempre).
+ *   • Chatbot de boas-vindas (./boas-vindas.js) tem as PRÓPRIAS duas travas
+ *     (linha do bot `ativo` + `chatbot_boas_vindas.modo`) e responde antes do
+ *     gate genérico; desligado, o caminho genérico segue idêntico ao de antes.
  */
 
 const functions = require('@google-cloud/functions-framework');
 const https = require('https');
+
+const boasVindas = require('./boas-vindas');
 
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET;
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -460,6 +465,75 @@ const carregarBlocos = async (fluxoId) => {
   }));
 };
 
+// ─── Chatbot de boas-vindas (WhatsApp) ──────────────────────────
+// Envio com o card clicável da Avaliação Estratégica (send-whatsapp custom +
+// /send-link). 200 com `results[0].success === false` também é falha.
+const enviarWhatsappBot = async ({ telefone, nome, texto, card }) => {
+  if (!SEND_WHATSAPP_URL) return { enviado: false, motivo: 'sem_url' };
+  const corpo = {
+    record: { athlete_name: nome || 'Contato' },
+    messageType: 'meeting_confirmed',
+    customMessage: texto,
+    phone: telefone,
+  };
+  if (card?.url) {
+    Object.assign(corpo, {
+      linkUrl: card.url,
+      linkTitle: card.titulo,
+      linkDescription: card.descricao,
+      linkImage: card.imagem,
+    });
+  }
+  const payload = JSON.stringify(corpo);
+  const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) };
+  if (WEBHOOK_SECRET) headers['x-webhook-secret'] = WEBHOOK_SECRET;
+  const r = await httpRequest(SEND_WHATSAPP_URL, { method: 'POST', headers, timeoutMs: 60000 }, payload);
+  if (r.statusCode >= 400) return { enviado: false, motivo: `http_${r.statusCode}` };
+  let resposta = {};
+  try {
+    resposta = JSON.parse(r.body || '{}');
+  } catch {
+    return { enviado: false, motivo: 'resposta_invalida' };
+  }
+  const resultado = Array.isArray(resposta.results) ? resposta.results[0] : null;
+  if (resposta.success !== true || resultado?.success === false) return { enviado: false, motivo: 'zapi_falhou' };
+  return { enviado: true };
+};
+
+let botBoasVindas = null;
+const chatbot = () => {
+  if (!botBoasVindas) {
+    const repo = boasVindas.criarRepoSupabase({ sb, obterContato, log });
+    botBoasVindas = boasVindas.criarBot({
+      repo,
+      envio: { enviar: enviarWhatsappBot },
+      registrarEvento,
+      log,
+      env: { CEO_WHATSAPP: process.env.CEO_WHATSAPP, ENGINE_URL: process.env.ENGINE_URL },
+    });
+  }
+  return botBoasVindas;
+};
+
+/** Mensagem 1:1 do WhatsApp passa primeiro pelo bot. Erro no bot = segue o genérico. */
+const tentarChatbot = async (evento) => {
+  if (evento.canal !== 'whatsapp' || evento.ehGrupo === true) return { tratou: false };
+  try {
+    return await chatbot().processarMensagem({
+      externoId: String(evento.externoId || ''),
+      texto: String(evento.texto || ''),
+      nome: evento.nome || null,
+      messageId: evento.dedupeKey || null,
+      ehLid: evento.ehLid === true,
+      tipo: evento.tipo ? String(evento.tipo) : null,
+    });
+  } catch (e) {
+    // Só chega aqui erro ANTES do gate (o bot trata os seus): devolve ao genérico.
+    log('ERROR', 'chatbot_entrada_falhou', { error: e.message });
+    return { tratou: false };
+  }
+};
+
 // ─── ENTRADA: um gatilho aconteceu ──────────────────────────────
 const processarEvento = async (evento) => {
   const canal = String(evento.canal || '');
@@ -467,6 +541,13 @@ const processarEvento = async (evento) => {
   const externoId = String(evento.externoId || '');
   const texto = String(evento.texto || '');
   if (!canal || !gatilho || !externoId) return { ok: false, motivo: 'evento_incompleto' };
+
+  // Chatbot de boas-vindas: tem travas próprias (ver boas-vindas.js). Se ele
+  // assumiu a mensagem, nenhum fluxo genérico dispara em cima dela.
+  if (gatilho === 'mensagem_palavra_chave') {
+    const bot = await tentarChatbot(evento);
+    if (bot.tratou) return { ok: true, disparados: 0, chatbot: bot.acao };
+  }
 
   // GATE DO CEO — fail-closed. Antes de qualquer consulta a fluxo.
   const escopo = await lerEscopo();
@@ -597,10 +678,12 @@ const processarResposta = async (evento) => {
   const agora = new Date().toISOString();
   const execucoes = await sb(
     `fluxo_execucoes?contato_id=eq.${contato.id}&status=eq.aguardando_resposta` +
-      `&or=(lock_until.is.null,lock_until.lt.${agora})&select=*&order=iniciada_em.desc&limit=1`
+      `&or=(lock_until.is.null,lock_until.lt.${agora})&select=*&order=iniciada_em.desc&limit=5`
   );
-  if (execucoes.length === 0) return { ok: true, retomadas: 0 };
-  const execucao = execucoes[0];
+  // Conversa do chatbot de boas-vindas é respondida pelo próprio bot (na
+  // entrada), nunca pelo motor genérico — que a reabriria como bloco inexistente.
+  const execucao = execucoes.find((e) => !boasVindas.ehExecucaoDoBot(e));
+  if (!execucao) return { ok: true, retomadas: 0 };
 
   // CAS: só avança quem conseguir cravar o lock.
   const travadas = await sb(
@@ -677,7 +760,18 @@ const rodarTick = async () => {
 
   let retomadas = 0;
   let expiradas = 0;
+  let chatbotTick = 0;
   for (const execucao of pendentes) {
+    // Lembretes/abandono do chatbot têm regra própria (e as travas dele).
+    if (boasVindas.ehExecucaoDoBot(execucao)) {
+      try {
+        await chatbot().processarTick(execucao);
+      } catch (e) {
+        log('ERROR', 'chatbot_tick_falhou', { execucao: execucao.id, error: e.message });
+      }
+      chatbotTick += 1;
+      continue;
+    }
     if (execucao.status === 'aguardando_resposta') {
       // Esperou demais → abandonada (métrica honesta de onde o funil vaza).
       await sb(`fluxo_execucoes?id=eq.${execucao.id}&status=eq.aguardando_resposta`, {
@@ -711,7 +805,7 @@ const rodarTick = async () => {
     );
     retomadas += 1;
   }
-  return { retomadas, expiradas, avaliadas: pendentes.length };
+  return { retomadas, expiradas, chatbot: chatbotTick, avaliadas: pendentes.length };
 };
 
 // ─── HTTP ───────────────────────────────────────────────────────

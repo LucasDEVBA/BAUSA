@@ -22,6 +22,7 @@ import {
   ExternalLink,
   GitBranch,
   Shield,
+  Bot,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -47,6 +48,8 @@ import {
 } from "@/types/automacao";
 import type { AgentResumo } from "@/types/agent";
 import { BuilderScreen } from "@/components/automacoes/BuilderScreen";
+import { ChatbotBoasVindasPanel } from "@/components/automacoes/ChatbotBoasVindasPanel";
+import type { ChatbotPainel } from "@/lib/chatbot-boas-vindas-shared";
 import {
   FIELD_CLASS,
   SECTION_LABEL,
@@ -118,6 +121,8 @@ const RUN_STATUS_LABEL: Record<AutomacaoRunStatus, string> = {
   ignorado: "Ignorado",
 };
 
+type AbaAutomacoes = "automacoes" | "execucoes" | "chatbot";
+
 export function AutomacoesClient({
   automacoes,
   usuarios,
@@ -133,6 +138,7 @@ export function AutomacoesClient({
   transcricaoCfg,
   cacCfg,
   npsCfg,
+  chatbot,
   agora,
 }: {
   automacoes: AutomacaoComStats[];
@@ -150,6 +156,8 @@ export function AutomacoesClient({
   transcricaoCfg: InsightsPromptCfg | null;
   cacCfg: InsightsPromptCfg | null;
   npsCfg: NpsMensagemCfg | null;
+  /** Aba Chatbot: bot de boas-vindas do WhatsApp (travas + funil + conversas). */
+  chatbot: ChatbotPainel;
   agora: number;
 }) {
   const router = useRouter();
@@ -159,9 +167,10 @@ export function AutomacoesClient({
   const [builder, setBuilder] = useState<BuilderState | null>(null);
   // Deep-link (F4): /automacoes?tab=execucoes&automacao=<id> — usado pelos
   // cards de saúde em /observabilidade/automacoes ("Ver execuções").
-  const [activeTab, setActiveTab] = useState<"automacoes" | "execucoes">(
-    searchParams.get("tab") === "execucoes" ? "execucoes" : "automacoes",
-  );
+  const [activeTab, setActiveTab] = useState<AbaAutomacoes>(() => {
+    const tab = searchParams.get("tab");
+    return tab === "execucoes" || tab === "chatbot" ? tab : "automacoes";
+  });
   // Modal das automações de SISTEMA — içado: abre pelos cards E pela lista.
   const [sistemaAberto, setSistemaAberto] = useState<SistemaCard | null>(null);
   // Filtro da aba Execuções — setado ao clicar "Ver execuções" numa automação
@@ -265,11 +274,14 @@ export function AutomacoesClient({
         items={[
           { id: "automacoes", label: "Automações", icon: Workflow },
           { id: "execucoes", label: "Execuções", icon: History },
+          { id: "chatbot", label: "Chatbot", icon: Bot },
         ]}
         activeId={activeTab}
-        onSelect={(id) => setActiveTab(id as "automacoes" | "execucoes")}
+        onSelect={(id) => setActiveTab(id as AbaAutomacoes)}
         ariaLabel="Visões de automações"
       />
+
+      {activeTab === "chatbot" && <ChatbotBoasVindasPanel painel={chatbot} />}
 
       {activeTab === "execucoes" && (
         <ExecucoesView

@@ -69,11 +69,22 @@ export interface FluxoResumo extends Fluxo {
   blocosTotal: number;
 }
 
+// O chatbot de boas-vindas mora numa linha de `fluxos` (reusa execuções e
+// eventos do motor), mas é gerido na aba Automações → Chatbot — fica fora
+// da lista, do builder e dos KPIs de /fluxos.
+const GATILHO_CHATBOT = "boas_vindas";
+
+async function idDoChatbot(supabase: SupabaseServer): Promise<string | null> {
+  const { data } = await supabase.from("fluxos").select("id").eq("gatilho", GATILHO_CHATBOT).limit(1).maybeSingle();
+  return (data?.id as string | undefined) ?? null;
+}
+
 export async function fetchFluxos(supabase: SupabaseServer): Promise<FluxoResumo[]> {
   const { data, error } = await supabase
     .from("fluxos")
     .select("id, nome, descricao, canal, gatilho, gatilho_config, bloco_inicial_id, ativo, limite_hora, reentrada_horas, created_at")
     .is("deleted_at", null)
+    .neq("gatilho", GATILHO_CHATBOT)
     .order("created_at", { ascending: false });
   if (error) throw new FluxosError(`fluxos: ${error.message}`);
 
@@ -125,6 +136,7 @@ export async function fetchFluxo(supabase: SupabaseServer, id: string): Promise<
     .select("id, nome, descricao, canal, gatilho, gatilho_config, bloco_inicial_id, ativo, limite_hora, reentrada_horas, created_at")
     .eq("id", id)
     .is("deleted_at", null)
+    .neq("gatilho", GATILHO_CHATBOT)
     .maybeSingle();
   if (error) throw new FluxosError(`fluxo: ${error.message}`);
   return data ? mapFluxo(data as FluxoRow) : null;
@@ -260,6 +272,12 @@ export async function fetchFluxoSerie(
   if (fluxoId) {
     execQ = execQ.eq("fluxo_id", fluxoId);
     evQ = evQ.eq("fluxo_id", fluxoId);
+  } else {
+    const chatbotId = await idDoChatbot(supabase);
+    if (chatbotId) {
+      execQ = execQ.neq("fluxo_id", chatbotId);
+      evQ = evQ.neq("fluxo_id", chatbotId);
+    }
   }
   const [execRes, evRes] = await Promise.all([execQ, evQ]);
   if (execRes.error) throw new FluxosError(`fluxo_execucoes: ${execRes.error.message}`);
@@ -334,10 +352,17 @@ export interface FluxosResumoGeral {
 
 export async function fetchResumoGeral(supabase: SupabaseServer, dias: number): Promise<FluxosResumoGeral> {
   const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
+  const chatbotId = await idDoChatbot(supabase);
+  let execQuery = supabase.from("fluxo_execucoes").select("id", { count: "exact", head: true }).gte("iniciada_em", desde);
+  let evQuery = supabase.from("fluxo_eventos").select("tipo").gte("created_at", desde).in("tipo", ["campo_capturado", "lead_criado"]);
+  if (chatbotId) {
+    execQuery = execQuery.neq("fluxo_id", chatbotId);
+    evQuery = evQuery.neq("fluxo_id", chatbotId);
+  }
   const [fluxosRes, execRes, evRes, contatosRes] = await Promise.all([
-    supabase.from("fluxos").select("ativo").is("deleted_at", null),
-    supabase.from("fluxo_execucoes").select("id", { count: "exact", head: true }).gte("iniciada_em", desde),
-    supabase.from("fluxo_eventos").select("tipo").gte("created_at", desde).in("tipo", ["campo_capturado", "lead_criado"]),
+    supabase.from("fluxos").select("ativo").is("deleted_at", null).neq("gatilho", GATILHO_CHATBOT),
+    execQuery,
+    evQuery,
     supabase.from("fluxo_contatos").select("id", { count: "exact", head: true }).is("deleted_at", null),
   ]);
 

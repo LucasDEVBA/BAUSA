@@ -1,0 +1,78 @@
+{
+  "versao": "2026-12-11",
+  "m1": "Bem-vindo à Bolsa Atleta USA 🦅\n\nEstruturamos projetos de vida estratégicos para jovens esportistas que desejam construir caminhos educacionais e esportivos nos Estados Unidos.\n\nEscolha seu idioma / Choose your language / Elige tu idioma",
+  "opcoes_idioma": ["🇧🇷 Português", "🇺🇸 English", "🇪🇸 Español"],
+  "m9_idioma": "Para seguirmos, responda apenas com o número de uma das opções.\nTo continue, please reply with just the number of one of the options.\nPara continuar, responde solo con el número de una de las opciones.",
+  "pt": {
+    "m2_apos_m1": "Perfeito.\n\nNosso trabalho é posicionar e acompanhar cada atleta ao longo de uma jornada estruturada, conectando jovens esportistas a instituições educacionais e esportivas de excelência, sempre de acordo com seu potencial e etapa de desenvolvimento.\n\nPara direcionarmos você da melhor forma, me conta:",
+    "m2_direto": "Bem-vindo à Bolsa Atleta USA 🦅\n\nEstruturamos projetos de vida estratégicos para jovens esportistas que desejam construir caminhos educacionais e esportivos nos Estados Unidos.\n\nNosso trabalho é posicionar e acompanhar cada atleta ao longo de uma jornada estruturada, conectando jovens esportistas a instituições educacionais e esportivas de excelência, sempre de acordo com seu potencial e etapa de desenvolvimento.\n\nPara direcionarmos você da melhor forma, me conta:",
+    "opcoes_perfil": ["Sou pai/mãe", "Sou atleta", "Quero saber mais"],
+    "m3_pai": "Perfeito.\n\nMuitas famílias nos procuram para entender se o esporte pode se transformar em uma oportunidade educacional internacional para seus filhos.\nO primeiro passo do nosso processo é a *Avaliação Estratégica* do perfil do seu filho ou filha.\n\nApós o envio, nossa equipe analisará o perfil do seu filho ou filha para identificar quais caminhos e possibilidades podem fazer sentido dentro do sistema educacional e esportivo dos Estados Unidos.\n\nLeva cerca de 2 minutos para preencher.",
+    "m3_atleta": "Muito bom.\n\nHoje muitos atletas escolhem o sistema educacional americano para praticar seu esporte em alto nível enquanto estudam em algumas das instituições mais respeitadas dos Estados Unidos, aproximando-se da realização de seus sonhos esportivos e objetivos de vida.\n\nApós o envio, nossa equipe analisará seu perfil para identificar quais caminhos e possibilidades podem fazer sentido para você dentro do sistema educacional e esportivo dos Estados Unidos.\n\nLeva cerca de 2 minutos para preencher.",
+    "m3_saber_mais": "Claro.\n\nA Bolsa Atleta USA desenvolve projetos educacionais e esportivos para atletas que desejam estudar e competir em instituições nos Estados Unidos, criando oportunidades acadêmicas e esportivas internacionais.\n\nApós o envio, nossa equipe analisará seu perfil para identificar quais caminhos e possibilidades podem fazer sentido para você dentro do sistema educacional e esportivo dos Estados Unidos.\n\nLeva cerca de 2 minutos para preencher.\n\nSe quiser entender como isso funcionaria para um atleta específico, você pode iniciar por aqui:",
+    "card_titulo": "Iniciar Avaliação Estratégica",
+    "card_descricao": "Bolsa Atleta USA · leva cerca de 2 minutos",
+    "m4_antes": "Olá! Aqui é da *Bolsa Atleta USA*.\n\nA *Avaliação Estratégica* do perfil do atleta continua disponível para você. Ela é o primeiro passo do nosso processo: a partir dela, nossa equipe identifica quais caminhos e possibilidades podem fazer sentido nos Estados Unidos.\n\nLeva cerca de 2 minutos para preencher.",
+    "m4_depois": "Se preferir, me conta:",
+    "opcoes_m4": ["Tenho uma dúvida", "Agora não"],
+    "m5_antes": "Olá! Este é o nosso último lembrete sobre a *Avaliação Estratégica* do perfil do atleta.\n\nQuando fizer sentido para você, ela continua disponível aqui:",
+    "m5_depois": "Se tiver qualquer dúvida, é só responder esta mensagem. Nossa equipe está à disposição.\n\n— Equipe *Bolsa Atleta USA*",
+    "m6": "Claro. Nossa equipe já foi avisada, e uma pessoa vai continuar esta conversa com você por aqui o mais breve possível.",
+    "m7": "Sem problema. A Avaliação Estratégica continua disponível sempre que fizer sentido para você.\n\nSe surgir qualquer dúvida, é só responder esta mensagem.\n\n— Equipe *Bolsa Atleta USA*",
+    "m9": "Para seguirmos, responda apenas com o número de uma das opções:",
+    "m10": "Tudo certo. Você não receberá mais mensagens automáticas da Bolsa Atleta USA.\n\nSe quiser retomar o contato, é só escrever aqui."
+  },
+  "en": {
+    "m2_direto": "Welcome to BAU Global 🦅\n\nWe structure strategic life projects for young athletes who want to build academic and athletic pathways in the United States.\nOur work is to position and support each athlete throughout a structured journey, connecting young athletes with top academic and athletic institutions, always according to their potential and stage of development.\n\nTo guide you in the best way, choose an option below:",
+    "opcoes_perfil": ["I am a parent", "I am an athlete", "Learn more"],
+    "m3_pai": "Perfect.\n\nMany families contact us to understand if sports can become an international educational opportunity for their children.\nThe first step in our process is the *Strategic Assessment* of the athlete's profile.\n\nAfter submission, our team will review your profile to identify which pathways and opportunities may make sense for you within the U.S. educational and athletic system.\n\nIt takes about 2 minutes to complete.",
+    "m3_atleta": "Great.\n\nToday many athletes choose the American educational system to practice their sport at a high level while studying at some of the most respected institutions in the United States, moving closer to achieving their athletic dreams and life goals.\n\nAfter submission, our team will review your profile to identify which pathways and opportunities may make sense for you within the U.S. educational and athletic system.\n\nIt takes about 2 minutes to complete.",
+    "m3_saber_mais": "Of course.\n\nBAU Global develops educational and athletic pathways for athletes who want to study and compete in institutions in the United States, creating academic and athletic opportunities.\n\nIf you would like to understand how this could work for a specific athlete, you can start here:",
+    "card_titulo": "Start strategic assessment",
+    "card_descricao": "BAU Global · takes about 2 minutes",
+    "m4_antes": "Hello! This is *BAU Global*.\n\nThe *Strategic Assessment* of the athlete's profile is still available for you. It is the first step in our process: based on it, our team identifies which pathways and opportunities may make sense in the United States.\n\nIt takes about 2 minutes to complete.",
+    "m4_depois": "If you prefer, just reply:",
+    "opcoes_m4": ["I have a question", "Not now"],
+    "m5_antes": "Hello! This is our last reminder about the *Strategic Assessment* of the athlete's profile.\n\nWhenever it makes sense for you, it is still available here:",
+    "m5_depois": "If you have any questions, just reply to this message. Our team is here to help.\n\n— The *BAU Global* team",
+    "m6": "Of course. Our team has been notified, and someone will continue this conversation with you here as soon as possible.",
+    "m7": "No problem. The Strategic Assessment is available whenever it makes sense for you.\n\nIf any questions come up, just reply to this message.\n\n— The *BAU Global* team",
+    "m9": "To continue, please reply with just the number of one of the options:",
+    "m10": "All set. You will no longer receive automated messages from BAU Global.\n\nIf you would like to get back in touch, just write here."
+  },
+  "es": {
+    "m2_direto": "Bienvenido a BAU Global 🦅\n\nEstructuramos proyectos de vida estratégicos para jóvenes deportistas que desean construir caminos educativos y deportivos en los Estados Unidos.\nNuestro trabajo es posicionar y acompañar a cada atleta a lo largo de una trayectoria estructurada, conectando jóvenes deportistas con instituciones educativas y deportivas de excelencia, siempre de acuerdo con su potencial y etapa de desarrollo.\n\nPara orientarte mejor, elige una opción abajo:",
+    "opcoes_perfil": ["Soy padre/madre", "Soy atleta", "Quiero saber más"],
+    "m3_pai": "Perfecto.\n\nMuchas familias nos contactan para entender si el deporte puede convertirse en una oportunidad educativa internacional para sus hijos.\nEl primer paso de nuestro proceso es la *Evaluación Estratégica* del perfil del atleta.\n\nDespués del envío, nuestro equipo analizará tu perfil para identificar qué oportunidades pueden tener sentido para ti dentro del sistema educativo y deportivo de los Estados Unidos.\n\nToma aproximadamente 2 minutos completarla.",
+    "m3_atleta": "Excelente.\n\nHoy muchos atletas eligen el sistema educativo estadounidense para practicar su deporte a alto nivel mientras estudian en algunas de las instituciones más respetadas de los Estados Unidos, acercándose a la realización de sus sueños deportivos y objetivos de vida.\n\nDespués del envío, nuestro equipo analizará tu perfil para identificar qué oportunidades pueden tener sentido para ti dentro del sistema educativo y deportivo de los Estados Unidos.\n\nToma aproximadamente 2 minutos completarla.",
+    "m3_saber_mais": "Claro.\n\nBAU Global desarrolla proyectos educativos y deportivos para atletas que desean estudiar y competir en instituciones en los Estados Unidos, creando oportunidades académicas y deportivas internacionales.\n\nSi deseas entender cómo funcionaría para un atleta específico, puedes comenzar aquí:",
+    "card_titulo": "Iniciar evaluación estratégica",
+    "card_descricao": "BAU Global · toma aproximadamente 2 minutos",
+    "m4_antes": "¡Hola! Te escribimos de *BAU Global*.\n\nLa *Evaluación Estratégica* del perfil del atleta sigue disponible para ti. Es el primer paso de nuestro proceso: a partir de ella, nuestro equipo identifica qué caminos y oportunidades pueden tener sentido en los Estados Unidos.\n\nToma aproximadamente 2 minutos completarla.",
+    "m4_depois": "Si prefieres, responde:",
+    "opcoes_m4": ["Tengo una duda", "Ahora no"],
+    "m5_antes": "¡Hola! Este es nuestro último recordatorio sobre la *Evaluación Estratégica* del perfil del atleta.\n\nCuando tenga sentido para ti, sigue disponible aquí:",
+    "m5_depois": "Si tienes cualquier duda, solo responde este mensaje. Nuestro equipo está a tu disposición.\n\n— Equipo *BAU Global*",
+    "m6": "Claro. Nuestro equipo ya fue avisado, y una persona continuará esta conversación contigo por aquí lo antes posible.",
+    "m7": "Sin problema. La Evaluación Estratégica sigue disponible cuando tenga sentido para ti.\n\nSi surge cualquier duda, solo responde este mensaje.\n\n— Equipo *BAU Global*",
+    "m9": "Para continuar, responde solo con el número de una de las opciones:",
+    "m10": "Listo. Ya no recibirás mensajes automáticos de BAU Global.\n\nSi quieres retomar el contacto, solo escribe aquí."
+  },
+  "entradas": {
+    "instagram": {
+      "pt": "Olá! Vim pelo Instagram da Bolsa Atleta USA e quero saber mais.",
+      "en": "Hi! I came from BAU Global's Instagram and would like to know more.",
+      "es": "¡Hola! Vengo del Instagram de BAU Global y quiero saber más."
+    },
+    "site": {
+      "pt": "Olá! Vim pelo site da Bolsa Atleta USA e quero saber mais.",
+      "en": "Hi! I came from the BAU Global website and would like to know more.",
+      "es": "¡Hola! Vengo del sitio web de BAU Global y quiero saber más."
+    },
+    "anuncio": {
+      "pt": "Olá! Vi o anúncio da Bolsa Atleta USA e quero saber mais.",
+      "en": "Hi! I saw the BAU Global ad and would like to know more.",
+      "es": "¡Hola! Vi el anuncio de BAU Global y quiero saber más."
+    }
+  }
+}
