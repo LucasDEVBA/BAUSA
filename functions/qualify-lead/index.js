@@ -1712,10 +1712,17 @@ const avisarAprovacaoPendente = async (lead, classificacao, canais) => {
     `Aprovar agora 👉 ${ENGINE_URL}/leads?aprovacoes=1`;
 
   try {
+    // Contrato de mensagem livre do send-whatsapp: só sai como texto se vier
+    // meeting_confirmed + customMessage + phone. Qualquer outro messageType
+    // cai nos templates de outreach (o CEO recebia o "initial" com o card da
+    // agenda). O record leva só athlete_name (exigido pela CF) e nenhum
+    // telefone: se o roteamento mudar, o template fica sem destinatário em
+    // vez de mandar o outreach errado ao CEO.
     const payload = JSON.stringify({
-      record: { athlete_name: lead.athlete_name, guardian_whatsapp: CEO_WHATSAPP },
-      messageType: 'custom',
+      record: { athlete_name: lead.athlete_name },
+      messageType: 'meeting_confirmed',
       customMessage: msg,
+      phone: CEO_WHATSAPP,
     });
     const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) };
     if (WEBHOOK_SECRET) headers['x-webhook-secret'] = WEBHOOK_SECRET;
