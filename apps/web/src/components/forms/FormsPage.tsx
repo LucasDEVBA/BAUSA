@@ -27,9 +27,17 @@ import { captureFbclid, fetchClientIp, getMetaMatchSignals } from "@/lib/trackin
 import { getOrCreateSessionId, captureLandingUrl, captureReferrer, getDeviceType } from "@/lib/tracking/session";
 import { trackFormStart, trackFormStep, trackFormSubmit, trackFormError } from "@/lib/tracking/events";
 import { MSG_NASCIMENTO, idadeEmAnos, limitesSeletorNascimento, validarNascimento } from "@/lib/forms/nascimento";
+import { idiomaDoFormulario } from "@/lib/forms/idioma";
 
 /** Campos da API de Conversões do Meta — removíveis do envio se o schema ainda não os tiver. */
 const CAMPOS_META_CAPI = ["ip_address", "meta_fbp", "meta_fbc"] as const;
+
+/**
+ * Colunas opcionais que o envio descarta se o schema ainda não as tiver (deploy
+ * do site antes da migration): o cadastro do lead nunca falha por causa delas.
+ * idioma ausente = as mensagens saem em PT, como antes.
+ */
+const CAMPOS_OPCIONAIS_SCHEMA = [...CAMPOS_META_CAPI, "idioma"] as const;
 
 // supabase é importado dinamicamente dentro do onSubmit para evitar
 // que a inicialização do cliente (que exige env vars) quebre o carregamento da página
@@ -220,7 +228,7 @@ const STEP_NAMES: Record<number, string> = {
 
 const Forms = () => {
   // SEO handled by generateMetadata in app/[locale]/forms/page.tsx
-  const { t, translateError } = useLanguage();
+  const { t, translateError, lang } = useLanguage();
   const [showIntro, setShowIntro] = useState(true);
   const [currentStep, setCurrentStep] = useState(STAGE_1_INTRO);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -544,6 +552,9 @@ const Forms = () => {
           data.viajouExterior === "sim" ? true : data.viajouExterior === "nao" ? false : null,
         como_conheceu: data.comoConheceu || null,
         address_country: data.country || "BR",
+        // Idioma ATIVO no envio (rota /en/forms, /es/forms ou raiz) — escolhe o
+        // idioma das mensagens automáticas. Nunca a landing_url (1ª página).
+        idioma: idiomaDoFormulario(lang),
         address_cep: data.addressCep?.trim() || null,
         address_street: data.addressStreet?.trim() || null,
         address_number: data.addressNumber?.trim() || null,
@@ -601,16 +612,16 @@ const Forms = () => {
 
       let res = await enviar(submissionData);
 
-      // Coluna de tracking ainda inexistente no schema (deploy do site antes da
-      // migration): reenvia SEM os campos da CAPI — o cadastro do lead nunca
-      // pode falhar por causa de um sinal de anúncio.
+      // Coluna opcional ainda inexistente no schema (deploy do site antes da
+      // migration): reenvia SEM as colunas opcionais (sinais da CAPI, idioma) —
+      // o cadastro do lead nunca pode falhar por causa delas.
       if (!res.ok && res.status === 400) {
         const corpoErro = await res.clone().text();
-        if (corpoErro.includes('PGRST204') && CAMPOS_META_CAPI.some((c) => corpoErro.includes(c))) {
-          console.warn('[Form] Colunas da CAPI ausentes no schema — reenviando sem elas');
-          const semMeta: Record<string, unknown> = { ...submissionData };
-          for (const c of CAMPOS_META_CAPI) delete semMeta[c];
-          res = await enviar(semMeta);
+        if (corpoErro.includes('PGRST204') && CAMPOS_OPCIONAIS_SCHEMA.some((c) => corpoErro.includes(c))) {
+          console.warn('[Form] Colunas opcionais ausentes no schema — reenviando sem elas');
+          const semOpcionais: Record<string, unknown> = { ...submissionData };
+          for (const c of CAMPOS_OPCIONAIS_SCHEMA) delete semOpcionais[c];
+          res = await enviar(semOpcionais);
         }
       }
 

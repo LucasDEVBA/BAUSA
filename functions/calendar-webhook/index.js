@@ -2,6 +2,8 @@ const functions = require('@google-cloud/functions-framework');
 const https = require('https');
 const { google } = require('googleapis');
 
+const { resolverIdioma, temTraducao, montarConfirmacaoReuniao } = require('./idioma');
+
 // ─── Configuração ─────────────────────────────────────────────
 const WEBHOOK_SECRET          = process.env.WEBHOOK_SECRET;
 const SUPABASE_URL            = process.env.SUPABASE_URL;
@@ -918,9 +920,23 @@ const buildMeetingVars = (lead, recipientName, phone, event, leadMeetLink) => {
 // ─── Enviar WhatsApp de confirmação para o lead ───────────────
 // customMessage: texto custom já renderizado (null → builder hardcoded).
 // leadMeetLink: link premium já resolvido pelo handler (nunca htmlLink).
+// idioma: o do formulário (form_submissions.idioma). EN/ES saem com o texto
+// aprovado de ./idioma (data/hora no costume do idioma, fuso GMT-3 explícito);
+// PT — e idioma nulo/desconhecido — segue o caminho de sempre, intocado.
 // Retorna true quando o Z-API confirmou o envio (usado no registro de run).
-const sendConfirmationWhatsApp = async (phone, name, event, customMessage, leadMeetLink) => {
+const sendConfirmationWhatsApp = async (phone, name, event, customMessage, leadMeetLink, idioma = 'pt') => {
   if (!phone) return false;
+
+  const traduzida = montarConfirmacaoReuniao({ idioma, nome: name, dateTime: event.start?.dateTime });
+  if (traduzida) {
+    const sentTraduzida = await sendLinkMessage(
+      phone, traduzida.mensagem, leadMeetLink || SITE_URL, traduzida.cardTitulo, traduzida.cardDescricao,
+    );
+    if (sentTraduzida) {
+      log('INFO', 'whatsapp_confirmation_sent', { phone, name, idioma });
+    }
+    return sentTraduzida;
+  }
 
   const { eventDate, eventTime } = formatEventDateTime(event);
 
@@ -1391,12 +1407,20 @@ functions.http('calendarWebhook', async (req, res) => {
           ? await criarLinkReuniaoPremium(lead.athlete_name, event.hangoutLink)
           : SITE_URL;
         const meetingVars = buildMeetingVars(lead, confirmName, confirmPhone, event, leadMeetLink);
-        const leadCustomMsg = renderTemplate(mensagensCustom?.meeting_confirmed?.lead, meetingVars);
+        // Idioma do formulário: o texto editável (meeting_confirmed.lead) é o
+        // PT do /automacoes — lead EN/ES recebe o texto aprovado do idioma.
+        // A notificação ao CEO é interna: sempre PT.
+        const idiomaLead = resolverIdioma(lead.idioma);
+        const leadCustomMsg = temTraducao(idiomaLead)
+          ? null
+          : renderTemplate(mensagensCustom?.meeting_confirmed?.lead, meetingVars);
         const ceoCustomMsg = renderTemplate(mensagensCustom?.meeting_confirmed?.ceo, meetingVars);
 
         let leadSent = false;
         if (confirmPhone) {
-          leadSent = await sendConfirmationWhatsApp(confirmPhone, confirmName, event, leadCustomMsg, leadMeetLink);
+          leadSent = await sendConfirmationWhatsApp(
+            confirmPhone, confirmName, event, leadCustomMsg, leadMeetLink, idiomaLead,
+          );
         }
 
         // 4. Notificar CEO
