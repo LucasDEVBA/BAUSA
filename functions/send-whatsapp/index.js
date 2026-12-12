@@ -2,6 +2,13 @@ const functions = require('@google-cloud/functions-framework');
 const https = require('https');
 const crypto = require('crypto');
 
+const {
+  CARD_AGENDA,
+  resolverIdioma,
+  temTraducao,
+  montarMensagemTraduzida,
+} = require('./idioma');
+
 // ─── Configuração via variáveis de ambiente ─────────────────────
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET;
 const ZAPI_INSTANCE_ID = process.env.ZAPI_INSTANCE_ID;
@@ -845,6 +852,7 @@ functions.http('sendWhatsApp', async (req, res) => {
       athlete: data.athlete_name,
       classification: classification || 'NOT_QUALIFIED_YET',
       messageType,
+      idioma: resolverIdioma(data.idioma),
     });
 
     // Mensagem custom (meeting_confirmed): envia direto sem template.
@@ -905,10 +913,25 @@ functions.http('sendWhatsApp', async (req, res) => {
       return res.status(200).send({ success: true, results: [{ to: 'custom', ...result }], durationMs });
     }
 
+    // Idioma do formulário (form_submissions.idioma). EN/ES nos templates
+    // traduzidos (initial, followup_1, followup_2) usam os textos aprovados
+    // de ./idioma. Todo o resto — PT, idioma nulo/desconhecido e templates
+    // sem tradução — segue o caminho histórico abaixo, byte a byte.
+    const idioma = resolverIdioma(data.idioma);
+    const traduzido = temTraducao(idioma, messageType);
+    const mensagemTraduzida = (destinatario) => montarMensagemTraduzida({
+      idioma,
+      messageType,
+      destinatario,
+      nomes: { atleta: sanitize(data.athlete_name), responsavel: sanitize(data.guardian_name) },
+      agendaUrl: buildScheduleUrl(data),
+    });
+
     // Textos custom editáveis (config scheduler_mensagens) — buscados UMA
     // vez por request. Qualquer falha/ausência → athleteCustom/guardianCustom
     // ficam null e os builders hardcoded abaixo assumem (fallback permanente).
-    const mensagensCustom = await fetchMensagensCustom();
+    // São os textos em PT do /automacoes: nunca valem para lead EN/ES.
+    const mensagensCustom = traduzido ? null : await fetchMensagensCustom();
     const athleteCustom = renderTemplate(
       mensagensCustom?.[messageType]?.atleta,
       buildTemplateVars(data, messageType, 'atleta')
@@ -919,7 +942,7 @@ functions.http('sendWhatsApp', async (req, res) => {
     );
 
     // Seleciona templates com base no tipo de mensagem
-    const athleteMsg = athleteCustom || (
+    const athleteMsg = (traduzido && mensagemTraduzida('atleta')) || athleteCustom || (
       messageType === 'followup_2' ? buildAthleteFollowup2Message(data) :
       messageType === 'followup_1' ? buildAthleteFollowup1Message(data) :
       messageType === 'early_potential' ? buildEarlyPotentialAthleteMessage(data) :
@@ -928,7 +951,7 @@ functions.http('sendWhatsApp', async (req, res) => {
       messageType === 'reactivation' ? buildReactivationAthleteMessage(data) :
       buildAthleteMessage(data));
 
-    const guardianMsg = guardianCustom || (
+    const guardianMsg = (traduzido && mensagemTraduzida('responsavel')) || guardianCustom || (
       messageType === 'followup_2' ? buildGuardianFollowup2Message(data) :
       messageType === 'followup_1' ? buildGuardianFollowup1Message(data) :
       messageType === 'early_potential' ? buildEarlyPotentialGuardianMessage(data) :
@@ -945,6 +968,9 @@ functions.http('sendWhatsApp', async (req, res) => {
     const samePhone = athletePhone && guardianPhone && athletePhone === guardianPhone;
 
     const scheduleUrl = buildScheduleUrl(data);
+    // Card do link de agendamento no idioma da mensagem (PT = constantes de sempre).
+    const cardAgenda = (traduzido && CARD_AGENDA[idioma]) ||
+      { titulo: CALENDAR_LINK_TITLE, descricao: CALENDAR_LINK_DESCRIPTION };
 
     if (samePhone) {
       // Mesmo número: envia apenas a copy do responsável (mais completa, com link de agendamento)
@@ -953,8 +979,8 @@ functions.http('sendWhatsApp', async (req, res) => {
         data.guardian_whatsapp,
         guardianMsg,
         scheduleUrl,
-        CALENDAR_LINK_TITLE,
-        CALENDAR_LINK_DESCRIPTION,
+        cardAgenda.titulo,
+        cardAgenda.descricao,
         CALENDAR_LINK_IMAGE
       );
       results.push({ to: 'guardian_only (same phone)', ...guardianResult });
@@ -989,8 +1015,8 @@ functions.http('sendWhatsApp', async (req, res) => {
           data.guardian_whatsapp,
           guardianMsg,
           scheduleUrl,
-          CALENDAR_LINK_TITLE,
-          CALENDAR_LINK_DESCRIPTION,
+          cardAgenda.titulo,
+          cardAgenda.descricao,
           CALENDAR_LINK_IMAGE
         );
         results.push({ to: 'guardian', ...guardianResult });
