@@ -1,6 +1,8 @@
 const functions = require("@google-cloud/functions-framework");
 const https = require("https");
 
+const { resolverIdioma, montarEmailCandidatura } = require("./idioma");
+
 // ─── Configuração via variáveis de ambiente (NUNCA hardcode) ────
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET;
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -849,10 +851,13 @@ functions.http("sendMessages", async (req, res) => {
     // `payload?.messageType` para que o messageType opcionalmente passado no
     // root do payload (irmão de `record`) também seja respeitado.
     const messageType = req.body?.messageType || data.messageType || 'initial';
+    // Idioma do formulário (form_submissions.idioma): o "Candidatura recebida"
+    // sai em EN/ES para quem preencheu em /en ou /es. Nulo/desconhecido = PT.
+    const idioma = resolverIdioma(data.idioma);
 
     console.log(JSON.stringify({
       level: "INFO", action: "processing_start",
-      athlete: data.athlete_name, email: data.email, messageType,
+      athlete: data.athlete_name, email: data.email, messageType, idioma,
     }));
 
     // Determina subject + HTML conforme messageType
@@ -878,7 +883,14 @@ functions.http("sendMessages", async (req, res) => {
           html: getScheduledReturnHtml(data.athlete_name, recipientName, data.schedule_url),
         };
       }
-      // default 'initial'
+      // default 'initial' — EN/ES com os textos aprovados (./idioma); PT intocado.
+      const emailTraduzido = montarEmailCandidatura({
+        idioma,
+        nome: data.athlete_name,
+        tipo: recipientType,
+        logoUrl: LOGO_URL,
+      });
+      if (emailTraduzido) return emailTraduzido;
       return {
         subject: 'Candidatura Recebida - Bolsa Atleta USA',
         html: getHtmlTemplate(data.athlete_name, recipientType),

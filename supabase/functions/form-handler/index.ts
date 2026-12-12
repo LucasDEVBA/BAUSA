@@ -33,7 +33,13 @@ const CAMPOS_PERMITIDOS = new Set([
   'form_started_at',
   // Sinais da API de Conversões do Meta (dados do cliente, como user_agent)
   'ip_address', 'meta_fbp', 'meta_fbc',
+  // Idioma do formulário (pt|en|es) — escolhe o idioma das mensagens automáticas
+  'idioma',
 ])
+
+// Mesma whitelist do CHECK de form_submissions.idioma. Fora dela o campo é
+// descartado e vale o default da coluna (pt): o cadastro nunca falha por isso.
+const IDIOMAS = new Set(['pt', 'en', 'es'])
 
 // Mesmas mensagens (PT) do front e do trigger do banco, por motivo da RPC.
 const MENSAGEM_NASCIMENTO: Record<string, string> = {
@@ -67,6 +73,9 @@ serve(async (req) => {
       Object.entries(bruto && typeof bruto === 'object' ? bruto : {})
         .filter(([campo]) => CAMPOS_PERMITIDOS.has(campo)),
     )
+    if ('idioma' in formData && !IDIOMAS.has(String(formData.idioma))) {
+      delete formData.idioma
+    }
 
     if (!formData.submission_id || !formData.email || !formData.athlete_name) {
       return json({ error: 'submission_id, email e athlete_name são obrigatórios' }, 400)
