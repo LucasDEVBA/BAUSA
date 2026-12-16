@@ -101,6 +101,20 @@ function primeiraUrl(...cands) {
   return null;
 }
 
+/** Texto da opção tocada numa lista (listResponseMessage) ou botão (buttonsResponseMessage). */
+function textoDaEscolha(p) {
+  const lista = p.listResponseMessage;
+  if (lista && typeof lista === 'object') {
+    const t = [lista.title, lista.message].find((v) => typeof v === 'string' && v.trim());
+    if (t) return t.trim();
+  }
+  const botao = p.buttonsResponseMessage;
+  if (botao && typeof botao === 'object' && typeof botao.message === 'string' && botao.message.trim()) {
+    return botao.message.trim();
+  }
+  return '';
+}
+
 /** Extrai { tipo, texto, mediaUrl, mimeType, fileName } — texto puro ou mídia. */
 function extrairConteudo(p) {
   // Z-API alterna entre text.message e body conforme o endpoint/versão
@@ -109,6 +123,16 @@ function extrairConteudo(p) {
     (p.text && typeof p.text.message === 'string' ? p.text.message.trim() : '') ||
     (typeof p.body === 'string' ? p.body.trim() : '');
   if (textoPuro) return { tipo: 'text', texto: textoPuro, mediaUrl: null, mimeType: null, fileName: null };
+  // Toque numa lista de opções (chatbot) ou num botão: vira o texto da opção
+  // escolhida — o mesmo que a pessoa digitaria. Sem isso o clique chegaria
+  // como 'other' e o bot o ignoraria.
+  const escolha = textoDaEscolha(p);
+  if (escolha) return { tipo: 'text', texto: escolha, mediaUrl: null, mimeType: null, fileName: null };
+  if (p.listResponseMessage || p.buttonsResponseMessage) {
+    // Toque sem título/descrição: o bot não tem o que interpretar e o ignora.
+    // Se aparecer, o formato da Z-API mudou — o log é o alarme.
+    log('WARN', 'zapi_escolha_sem_texto', { messageId: p.messageId || null });
+  }
   for (const t of TIPOS_MIDIA) {
     const m = p[t];
     if (m && typeof m === 'object') {
@@ -524,7 +548,7 @@ async function tentarVinculoAutomatico(g) {
 // (pode continuar um em andamento). Mandamos as duas — o motor sabe qual é
 // qual e tem o gate de escopo. Erro aqui NUNCA sobe: o webhook já respondeu
 // pelo que importa (a mensagem gravada).
-async function encaminharParaFluxos({ externoId, texto, nome, dedupeKey, ehGrupo }) {
+async function encaminharParaFluxos({ externoId, texto, nome, dedupeKey, ehGrupo, tipo }) {
   if (!FLUXO_ENGINE_URL || !WEBHOOK_SECRET) return;
   const enviar = async (evento) => {
     const payload = JSON.stringify({ evento });
@@ -542,7 +566,9 @@ async function encaminharParaFluxos({ externoId, texto, nome, dedupeKey, ehGrupo
       payload,
     );
   };
-  const base = { canal: 'whatsapp', externoId, texto, nome, ehGrupo };
+  // `tipo` (text/audio/image/…) deixa o chatbot de boas-vindas distinguir um
+  // áudio (chama a equipe) de uma figurinha ou reação (ignora).
+  const base = { canal: 'whatsapp', externoId, texto, nome, ehGrupo, tipo: tipo || null };
   try {
     // Continuar conversa em andamento tem prioridade sobre abrir uma nova.
     await enviar({ ...base, resposta: true });
@@ -683,6 +709,7 @@ functions.http('zapiInbox', async (req, res) => {
         nome: row.sender_name || null,
         dedupeKey: row.message_id,
         ehGrupo: false,
+        tipo: row.tipo || null,
       });
     }
 
