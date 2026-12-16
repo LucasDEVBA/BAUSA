@@ -402,13 +402,24 @@ test('send-whatsapp: envio aceito segue sucesso; erro do número NÃO é queda d
   assert.equal(ilegivel.success, false, 'resposta ilegível não prova entrega');
 });
 
-test('send-whatsapp: os 3 envios (texto, link, imagem) passam pelo interpretador', () => {
+test('send-whatsapp: os 4 envios (texto, link, lista, imagem) passam pelo interpretador', () => {
   const usos = sendSrc.split('return interpretarRespostaZapi(result.statusCode, result.body);').length - 1;
-  assert.equal(usos, 3, 'sendMessage, sendLink e sendImage devem usar interpretarRespostaZapi');
+  assert.equal(usos, 4, 'sendMessage, sendLink, sendOptionList e sendImage devem usar interpretarRespostaZapi');
   assert.ok(
     !sendSrc.includes('return { success: true, response: JSON.parse(result.body) }'),
     'sobrou um envio que confia só no status HTTP',
   );
+});
+
+test('send-whatsapp: só recusa EXPLÍCITA conta como "nada saiu" (dá para trocar o formato sem duplicar)', () => {
+  const interpretar = montarInterpretar();
+  assert.equal(interpretar(400, '{"error":"invalid optionList"}').rejeitado, true, '4xx = Z-API recusou');
+  assert.equal(interpretar(200, '{"error":"Option list not supported"}').rejeitado, true, '200 com error = recusou');
+  assert.equal(interpretar(500, 'Internal Server Error').rejeitado, false, '5xx pode ter entregado');
+  assert.equal(interpretar(200, 'ok').rejeitado, false, 'resposta ilegível pode ter entregado');
+  const assinatura = '{"error":"To continue sending a message, you must subscribe to this instance again"}';
+  assert.equal(interpretar(400, assinatura).rejeitado, false, 'instância fora não é recusa do formato');
+  assert.equal(interpretar(200, '{"messageId":"X","id":"X"}').rejeitado, undefined, 'sucesso não tem rejeitado');
 });
 
 const RE_NADA_SAIU = /const nadaSaiu = (results\.length > 0 && results\.every\(r => r\.zapiIndisponivel \|\| r\.naoTentado\));\s*if \((nadaSaiu && results\.some\(r => r\.zapiIndisponivel\))\) \{/;
@@ -434,9 +445,9 @@ test('send-whatsapp: 503 (= o chamador desfaz o CAS) SÓ se nenhum destinatário
   assert.equal(responde503([]), false);
 });
 
-test('send-whatsapp: falha antes de tentar (telefone inválido) é marcada naoTentado nos 3 envios', () => {
+test('send-whatsapp: falha antes de tentar (telefone inválido) é marcada naoTentado nos 4 envios', () => {
   const marcados = sendSrc.split("return { success: false, naoTentado: true, error: 'Número inválido' };").length - 1;
-  assert.equal(marcados, 3, 'sendMessage, sendLink e sendImage devem marcar naoTentado no número inválido');
+  assert.equal(marcados, 4, 'sendMessage, sendLink, sendOptionList e sendImage devem marcar naoTentado no número inválido');
 });
 
 test('send-whatsapp: 503 quando a Z-API caiu e nada foi entregue (template e custom)', () => {

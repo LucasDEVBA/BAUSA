@@ -171,6 +171,10 @@ const interpretarRespostaZapi = (statusCode, body) => {
     return {
       success: false,
       zapiIndisponivel,
+      // Recusa EXPLÍCITA da Z-API (4xx ou corpo com "error"): a mensagem não
+      // saiu, então dá para tentar outro formato sem risco de duplicar. 5xx e
+      // resposta ilegível ficam de fora — podem ter entregado.
+      rejeitado: !zapiIndisponivel && ((statusCode >= 400 && statusCode < 500) || (!!erroZapi && statusCode < 500)),
       error: `Z-API HTTP ${statusCode}: ${texto.substring(0, 300)}`,
     };
   }
@@ -304,6 +308,74 @@ const sendLink = async (phone, message, linkUrl, title, linkDescription, image) 
   log('INFO', 'zapi_response', {
     phone: formattedPhone,
     type: 'link',
+    statusCode: result.statusCode,
+    body: result.body.substring(0, 300),
+  });
+
+  return interpretarRespostaZapi(result.statusCode, result.body);
+};
+
+// ─── Enviar lista de opções clicável via Z-API (/send-option-list) ──
+// Usado pelo chatbot de boas-vindas: a pessoa toca no botão, abre a lista e
+// escolhe com um toque (enquete da Z-API só funciona em grupo). A resposta
+// volta no webhook como listResponseMessage — o zapi-inbox a vira texto.
+// Limites do WhatsApp: botão até 20 caracteres, título e opção até 24.
+const LISTA_MAX_BOTAO = 20;
+const LISTA_MAX_TITULO = 24;
+const LISTA_MAX_OPCOES = 10;
+
+/** Valida a lista do payload; null = inválida (o chamador manda texto puro). */
+const validarOptionList = (raw) => {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = sanitize(raw.title);
+  const buttonLabel = sanitize(raw.buttonLabel);
+  const opcoes = Array.isArray(raw.options) ? raw.options : [];
+  if (!title || title.length > LISTA_MAX_TITULO) return null;
+  if (!buttonLabel || buttonLabel.length > LISTA_MAX_BOTAO) return null;
+  if (opcoes.length === 0 || opcoes.length > LISTA_MAX_OPCOES) return null;
+  const options = [];
+  for (const [i, o] of opcoes.entries()) {
+    const optTitle = sanitize(o?.title);
+    if (!optTitle || optTitle.length > LISTA_MAX_TITULO) return null;
+    options.push({ id: sanitize(o?.id) || String(i + 1), title: optTitle });
+  }
+  return { title, buttonLabel, options };
+};
+
+const sendOptionList = async (phone, message, optionList) => {
+  const formattedPhone = formatPhone(phone);
+
+  if (!formattedPhone) {
+    log('WARN', 'invalid_phone', { phone });
+    return { success: false, naoTentado: true, error: 'Número inválido' };
+  }
+
+  const url = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-option-list`;
+
+  const postData = JSON.stringify({
+    phone: formattedPhone,
+    message: message,
+    optionList: optionList,
+  });
+
+  log('INFO', 'zapi_sending', {
+    phone: formattedPhone,
+    type: 'option_list',
+    opcoes: optionList.options.length,
+    messageLength: message.length,
+  });
+
+  const result = await httpRequest(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Client-Token': ZAPI_CLIENT_TOKEN,
+    },
+  }, postData);
+
+  log('INFO', 'zapi_response', {
+    phone: formattedPhone,
+    type: 'option_list',
     statusCode: result.statusCode,
     body: result.body.substring(0, 300),
   });
@@ -864,8 +936,24 @@ functions.http('sendWhatsApp', async (req, res) => {
       // Com link, a imagem segue como preview do card (linkImage) — não duplica.
       const customImageUrl =
         !customLinkUrl && isHttpUrl(payload.imageUrl) ? payload.imageUrl.trim() : null;
+      // Lista de opções (chatbot): só sem link e sem imagem. O texto já traz as
+      // opções numeradas, então se a Z-API RECUSAR a lista a mesma mensagem
+      // sai como texto e a pessoa responde pelo número, como antes.
+      const customOptionList =
+        !customLinkUrl && !customImageUrl && payload.optionList ? validarOptionList(payload.optionList) : null;
+      if (payload.optionList && !customOptionList && !customLinkUrl && !customImageUrl) {
+        log('WARN', 'option_list_invalida_texto', { phone });
+      }
       let result;
-      if (customLinkUrl) {
+      let fallbackTexto = false;
+      if (customOptionList) {
+        result = await sendOptionList(payload.phone, payload.customMessage, customOptionList);
+        if (!result.success && result.rejeitado) {
+          log('WARN', 'option_list_recusada_texto', { phone, error: result.error });
+          result = await sendMessage(payload.phone, payload.customMessage);
+          fallbackTexto = true;
+        }
+      } else if (customLinkUrl) {
         // Z-API /send-link: o link precisa estar contido na mensagem para o
         // card ser clicável — se o texto não o contém, anexa ao final
         // (WYSIWYG com o preview do builder de automações).
@@ -901,8 +989,21 @@ functions.http('sendWhatsApp', async (req, res) => {
         durationMs,
         withLink: !!customLinkUrl,
         withImage: !!customImageUrl,
+        withOptionList: !!customOptionList && !fallbackTexto,
+        fallbackTexto,
       });
-      return res.status(200).send({ success: true, results: [{ to: 'custom', ...result }], durationMs });
+      return res.status(200).send({
+        success: true,
+        results: [{
+          to: 'custom',
+          ...result,
+          // Pediram lista: diz em que formato saiu ('texto' = recusada ou inválida).
+          ...(payload.optionList && !customLinkUrl && !customImageUrl
+            ? { formato: customOptionList && !fallbackTexto ? 'lista' : 'texto' }
+            : {}),
+        }],
+        durationMs,
+      });
     }
 
     // Textos custom editáveis (config scheduler_mensagens) — buscados UMA

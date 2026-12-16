@@ -42,12 +42,12 @@ const TEL = '5571988887777';
 const CEO = '5571991461565';
 
 // ─── Banco em memória + relógio controlado ───────────────────────────────
-function cenario({ ativo = true, modo = 'global', testadores = [], leads = [], equipe30d = false } = {}) {
+function cenario({ ativo = true, modo = 'global', testadores = [], leads = [], equipe30d = false, clicaveis = false } = {}) {
   let agora = Date.parse('2026-12-11T13:00:00Z');
   const relogio = () => agora;
   const estado = {
     bot: { id: 'bot-1', ativo, limite_hora: 60 },
-    cfg: bv.normalizarConfig({ modo, testadores, teste_acelerado: true }),
+    cfg: bv.normalizarConfig({ modo, testadores, teste_acelerado: true, opcoes_clicaveis: clicaveis }),
     leads: new Set(leads.map((t) => String(t).slice(-8))),
     equipe30d,
     equipeDepoisDe: null, // ms: a equipe mandou mensagem neste instante
@@ -144,8 +144,10 @@ function cenario({ ativo = true, modo = 'global', testadores = [], leads = [], e
   };
   const envio = {
     enviar: async (m) => {
-      if (estado.envioFalha) return { enviado: false, motivo: 'zapi_falhou' };
+      if (estado.envioFalha || estado.falharEnvioSe?.(m)) return { enviado: false, motivo: 'zapi_falhou' };
       estado.enviadas.push(m);
+      // listaRecusada: a Z-API recusou a lista e o send-whatsapp mandou texto.
+      if (m.opcoes && !estado.semFormato) return { enviado: true, formato: estado.listaRecusada ? 'texto' : 'lista' };
       return { enviado: true };
     },
   };
@@ -807,6 +809,233 @@ test('chatbot autônomo também não atropela handoff recente nem quem pediu par
   assert.match(bloco, /status\.eq\.handoff,concluida_em\.gte\./);
   assert.match(bloco, /variaveis->>motivo_fim\.eq\.sair/, 'quem disse SAIR ao bot');
   assert.doesNotMatch(bloco, /optout_at/, 'opt-out de outros fluxos não muda o autônomo');
+});
+
+// ─── 5c. Opções clicáveis (lista da Z-API) ───────────────────────────────
+// Só o FORMATO muda: o texto segue numerado (se a lista não aparecer, a pessoa
+// responde pelo número) e o toque chega como o título da opção.
+
+const ORDEM_OPCOES = {
+  idioma: ['pt', 'en', 'es'],
+  perfil: ['pai', 'atleta', 'saber_mais'],
+  lembrete: ['duvida', 'agora_nao'],
+};
+
+test('opções clicáveis nascem desligadas: sem a chave, nenhuma mensagem leva lista', async () => {
+  assert.equal(bv.normalizarConfig({ modo: 'global' }).opcoes_clicaveis, false);
+  assert.equal(bv.normalizarConfig({ modo: 'global', opcoes_clicaveis: 'true' }).opcoes_clicaveis, false, 'só true de verdade liga');
+  assert.equal(bv.normalizarConfig(null).opcoes_clicaveis, false);
+  const c = cenario();
+  await c.msg('👋');
+  await c.msg('1');
+  await c.msg('2');
+  c.avancar(24 * HORA + MIN);
+  await c.tick();
+  assert.equal(c.estado.enviadas.length, 4, 'M1, M2, M3 e M4 numa mensagem só');
+  assert.ok(c.estado.enviadas.every((m) => !m.opcoes), 'chave desligada = nenhuma lista');
+});
+
+test('chave ligada: M1, M2 e M9 levam a lista certa e o texto continua numerado', async () => {
+  const c = cenario({ clicaveis: true });
+  await c.msg('👋');
+  const m1 = c.estado.enviadas[0];
+  assert.deepEqual(m1.opcoes, { titulo: T.lista_idioma.titulo, botao: T.lista_idioma.botao, itens: T.opcoes_idioma });
+  assert.match(m1.texto, /1 🇧🇷 Português\n2 🇺🇸 English\n3 🇪🇸 Español$/, 'o número continua valendo');
+
+  await c.msg('🇺🇸 English'); // toque na lista = título da opção
+  const m2 = c.estado.enviadas[1];
+  assert.equal(c.exec().variaveis.idioma, 'en');
+  assert.deepEqual(m2.opcoes, { titulo: T.en.lista.titulo, botao: T.en.lista.botao, itens: T.en.opcoes_perfil });
+  assert.match(m2.texto, /1 I am a parent\n2 I am an athlete\n3 Learn more$/);
+
+  c.avancar(20_000);
+  await c.msg('hmm');
+  const m9 = c.estado.enviadas[2];
+  assert.ok(m9.texto.startsWith(T.en.m9));
+  assert.deepEqual(m9.opcoes?.itens, T.en.opcoes_perfil, 'a repergunta também é clicável');
+
+  await c.msg('I am an athlete');
+  assert.equal(c.exec().variaveis.perfil, 'atleta');
+  const m3 = c.estado.enviadas[3];
+  assert.ok(m3.card, 'M3 continua com o card');
+  assert.equal(m3.opcoes, null, 'mensagem com card nunca leva lista');
+  const evs = c.estado.eventos.filter((e) => e.tipo === 'mensagem_enviada');
+  assert.equal(evs.find((e) => e.detalhe.mensagem === 'M2').detalhe.formato, 'lista', 'métrica: saiu clicável');
+  assert.equal(evs.find((e) => e.detalhe.mensagem === 'M3').detalhe.formato, undefined);
+});
+
+test('chave ligada: o lembrete sai em duas mensagens — card e pergunta com a lista', async () => {
+  const c = cenario({ clicaveis: true });
+  await c.msg('Olá');
+  await c.msg('Sou pai/mãe');
+  c.avancar(24 * HORA + MIN);
+  assert.deepEqual(await c.tick(), ['m4']);
+  const [card, pergunta] = c.estado.enviadas.slice(-2);
+  assert.ok(card.card, 'o card do lembrete continua com prévia');
+  assert.ok(card.texto.startsWith(T.pt.m4_antes) && card.texto.includes(card.card.url));
+  assert.doesNotMatch(card.texto, /Tenho uma dúvida/, 'a pergunta não vai junto do card');
+  assert.equal(pergunta.texto, `${T.pt.m4_depois}\n1 Tenho uma dúvida\n2 Agora não`);
+  assert.deepEqual(pergunta.opcoes?.itens, T.pt.opcoes_m4);
+  assert.equal(c.exec().variaveis.etapa, 'lembrete_24h');
+
+  await c.msg('Agora não');
+  assert.equal(c.textos().slice(-1)[0], T.pt.m7);
+  assert.equal(c.exec().status, 'concluida');
+});
+
+test('chave ligada: a pergunta do lembrete falha depois do card — conversa segue, card nunca é reenviado', async () => {
+  const c = cenario({ clicaveis: true });
+  await c.msg('Olá');
+  await c.msg('1');
+  c.avancar(24 * HORA + MIN);
+  c.estado.falharEnvioSe = (m) => !!m.opcoes; // o card sai, a lista não
+  assert.deepEqual(await c.tick(), ['m4'], 'falha passageira na pergunta não encerra nem adia o lembrete');
+  c.estado.falharEnvioSe = null;
+  assert.equal(c.exec().variaveis.etapa, 'lembrete_24h');
+  assert.equal(c.estado.enviadas.filter((m) => m.card && m.texto.startsWith(T.pt.m4_antes)).length, 1, 'um card só');
+  assert.equal(c.estado.notificacoes.length, 0, 'ninguém é acordado por isso');
+  c.avancar(72 * HORA + MIN);
+  await c.tick();
+  assert.ok(c.textos().slice(-1)[0].startsWith('Olá! Este é o nosso último lembrete'), 'o M5 sai no prazo');
+});
+
+test('chave ligada: virou lead entre o card e a pergunta do lembrete — para na hora', async () => {
+  const c = cenario({ clicaveis: true });
+  await c.msg('Olá');
+  await c.msg('1');
+  c.avancar(24 * HORA + MIN);
+  c.estado.falharEnvioSe = (m) => {
+    if (m.card) c.estado.leads.add(TEL.slice(-8)); // preencheu logo depois do card
+    return false;
+  };
+  assert.deepEqual(await c.tick(), ['virou_lead']);
+  assert.equal(c.exec().variaveis.motivo_fim, 'virou_lead');
+  assert.ok(
+    !c.estado.enviadas.some((m) => m.texto.startsWith(T.pt.m4_depois)),
+    'a pergunta do lembrete não sai para quem já é lead',
+  );
+});
+
+test('toque na lista: o título de cada opção, em cada idioma, é entendido pelo bot', () => {
+  const casos = [['idioma', T.opcoes_idioma]];
+  for (const idioma of ['pt', 'en', 'es']) {
+    casos.push(['perfil', T[idioma].opcoes_perfil], ['lembrete', T[idioma].opcoes_m4]);
+  }
+  for (const [pergunta, titulos] of casos) {
+    titulos.forEach((titulo, i) => {
+      assert.equal(
+        bv.interpretarResposta(pergunta, titulo),
+        ORDEM_OPCOES[pergunta][i],
+        `"${titulo}" (${pergunta}) precisa ser entendido como ${ORDEM_OPCOES[pergunta][i]}`,
+      );
+    });
+  }
+});
+
+test('toque numa lista ANTIGA (de outra etapa) nunca vira escolha errada', () => {
+  const titulos = { idioma: [...T.opcoes_idioma], perfil: [], lembrete: [] };
+  for (const idioma of ['pt', 'en', 'es']) {
+    titulos.perfil.push(...T[idioma].opcoes_perfil);
+    titulos.lembrete.push(...T[idioma].opcoes_m4);
+  }
+  for (const pergunta of Object.keys(titulos)) {
+    for (const [outra, lista] of Object.entries(titulos)) {
+      if (outra === pergunta) continue;
+      for (const titulo of lista) {
+        assert.equal(bv.interpretarResposta(pergunta, titulo), null, `"${titulo}" (${outra}) não pode valer em ${pergunta}`);
+      }
+    }
+  }
+  for (const titulo of [...titulos.perfil, ...titulos.lembrete, ...titulos.idioma]) {
+    assert.equal(bv.ehSair(titulo), false, `"${titulo}" não é SAIR`);
+    assert.equal(bv.ehPedidoHumano(titulo), false, `"${titulo}" não é pedido de atendente`);
+  }
+});
+
+test('"Agora não" tocado de novo depois do M7: silêncio — nada de M6 nem alerta', async () => {
+  const c = cenario({ clicaveis: true });
+  await c.msg('Hello, I would like information');
+  await c.msg('I am a parent');
+  c.avancar(24 * HORA + MIN);
+  await c.tick();
+  await c.msg('Not now');
+  assert.equal(c.textos().slice(-1)[0], T.en.m7);
+  const enviadas = c.estado.enviadas.length;
+  c.avancar(MIN);
+  const r = await c.msg('Not now');
+  assert.equal(r.acao, 'agora_nao_repetido');
+  assert.equal(c.estado.enviadas.length, enviadas, 'nada sai');
+  assert.equal(c.estado.notificacoes.length, 0, 'a equipe não é chamada');
+});
+
+test('"Agora não" tocado depois do último lembrete (M5): recebe o M7 e entra na nutrição', async () => {
+  const c = cenario({ clicaveis: true });
+  await c.msg('Olá');
+  await c.msg('2');
+  c.avancar(24 * HORA + MIN);
+  await c.tick();
+  c.avancar(72 * HORA + MIN);
+  await c.tick();
+  assert.equal(c.exec().variaveis.motivo_fim, 'sem_resposta_final');
+  c.avancar(HORA);
+  const r = await c.msg('Agora não');
+  assert.equal(r.acao, 'm7');
+  assert.equal(c.textos().slice(-1)[0], T.pt.m7);
+  assert.equal(c.exec().variaveis.motivo_fim, 'agora_nao', 'conta como "agora não" no funil');
+  assert.deepEqual(c.estado.contatos.get(TEL).tags, ['nutricao']);
+  assert.equal(c.estado.notificacoes.length, 0);
+});
+
+test('depois do fim, pergunta com "depois" no meio continua indo para a equipe', async () => {
+  const c = cenario();
+  await c.msg('Olá');
+  await c.msg('2');
+  c.avancar(24 * HORA + MIN);
+  await c.tick();
+  c.avancar(72 * HORA + MIN);
+  await c.tick();
+  c.avancar(HORA);
+  const r = await c.msg('Vejo depois, mas quanto custa?');
+  assert.equal(r.acao, 'handoff', 'só o toque exato em "Agora não" é tratado como agora não');
+});
+
+test('send-whatsapp antigo (sem formato na resposta): a métrica grava "desconhecido", nunca "lista"', async () => {
+  const c = cenario({ clicaveis: true });
+  c.estado.semFormato = true;
+  await c.msg('Olá');
+  const ev = c.estado.eventos.find((e) => e.tipo === 'mensagem_enviada' && e.detalhe.mensagem === 'M2');
+  assert.equal(ev.detalhe.formato, 'desconhecido');
+});
+
+test('limites do WhatsApp na lista: botão até 20, título e opções até 24 caracteres', () => {
+  const rotulos = [['M1', T.lista_idioma, T.opcoes_idioma]];
+  for (const idioma of ['pt', 'en', 'es']) {
+    rotulos.push([idioma, T[idioma].lista, [...T[idioma].opcoes_perfil, ...T[idioma].opcoes_m4]]);
+  }
+  for (const [onde, lista, opcoes] of rotulos) {
+    assert.ok(lista?.botao && lista.botao.length <= 20, `${onde}: botão "${lista?.botao}" passa de 20`);
+    assert.ok(lista?.titulo && lista.titulo.length <= 24, `${onde}: título "${lista?.titulo}" passa de 24`);
+    for (const o of opcoes) assert.ok(o.length <= 24, `${onde}: opção "${o}" passa de 24`);
+  }
+});
+
+test('Z-API recusou a lista e saiu texto: a métrica registra o formato texto', async () => {
+  const c = cenario({ clicaveis: true });
+  c.estado.listaRecusada = true;
+  await c.msg('Olá');
+  const ev = c.estado.eventos.find((e) => e.tipo === 'mensagem_enviada' && e.detalhe.mensagem === 'M2');
+  assert.equal(ev.detalhe.formato, 'texto');
+  await c.msg('2');
+  assert.equal(c.exec().variaveis.perfil, 'atleta', 'a conversa segue normal pelo número');
+});
+
+test('motor: a lista vira optionList do send-whatsapp com ids 1..n', () => {
+  const fonte = lerFonte(ENGINE_FILE);
+  const bloco = fonte.slice(fonte.indexOf('const enviarWhatsappBot'), fonte.indexOf('let botBoasVindas'));
+  assert.match(bloco, /corpo\.optionList = \{/);
+  assert.match(bloco, /buttonLabel: opcoes\.botao/);
+  assert.match(bloco, /id: String\(i \+ 1\), title: titulo/);
+  assert.match(bloco, /\} else if \(opcoes\?\.itens\?\.length\)/, 'card e lista nunca na mesma mensagem');
 });
 
 // ─── 6. Engine (aba Automações → Chatbot) ────────────────────────────────

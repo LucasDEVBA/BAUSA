@@ -29,6 +29,8 @@ export const chatbotConfigSchema = z.object({
   modo: z.enum(MODOS_CHATBOT),
   testadores: z.array(telefoneSchema).max(20, "No máximo 20 números de teste.").default([]),
   teste_acelerado: z.boolean().default(true),
+  // Perguntas com lista clicável (Z-API /send-option-list). Nasce desligada.
+  opcoes_clicaveis: z.boolean().default(false),
   numero_whatsapp: z.union([telefoneSchema, z.literal("")]).optional(),
 });
 
@@ -39,6 +41,7 @@ export const CHATBOT_CONFIG_PADRAO: ChatbotConfig = {
   modo: "desligado",
   testadores: [],
   teste_acelerado: true,
+  opcoes_clicaveis: false,
   numero_whatsapp: "",
 };
 
@@ -87,11 +90,18 @@ interface TextosIdioma {
   m7: string;
   m9: string;
   m10: string;
+  lista: RotulosLista;
+}
+
+interface RotulosLista {
+  titulo: string;
+  botao: string;
 }
 
 const T = TEXTOS as unknown as {
   m1: string;
   opcoes_idioma: string[];
+  lista_idioma: RotulosLista;
   pt: TextosIdioma;
   en: TextosIdioma;
   es: TextosIdioma;
@@ -107,6 +117,10 @@ export interface MensagemRoteiro {
   quando: string;
   texto: string;
   card?: { titulo: string; descricao: string };
+  /** Rótulo do botão da lista clicável (quando as opções clicáveis estão ligadas). */
+  lista?: string;
+  /** Observação que só vale com as opções clicáveis ligadas. */
+  notaLista?: string;
 }
 
 /** O roteiro inteiro num idioma, na ordem em que a pessoa recebe. */
@@ -120,6 +134,7 @@ export function roteiroDoIdioma(idioma: IdiomaChatbot): MensagemRoteiro[] {
       codigo: "M1",
       quando: "Primeira mensagem sem idioma claro (ex.: só um emoji)",
       texto: `${T.m1}\n\n${opcoes(T.opcoes_idioma)}`,
+      lista: T.lista_idioma.botao,
     });
   }
   lista.push(
@@ -127,6 +142,7 @@ export function roteiroDoIdioma(idioma: IdiomaChatbot): MensagemRoteiro[] {
       codigo: "M2",
       quando: idioma === "pt" ? "Idioma escolhido no M1 (sem o M1, abre com as boas-vindas)" : "Primeira mensagem em " + ROTULO_IDIOMA[idioma].toLowerCase() + " ou escolha no M1",
       texto: `${idioma === "pt" ? m2 : t.m2_direto}\n\n${opcoes(t.opcoes_perfil)}`,
+      lista: t.lista.botao,
     },
     { codigo: "M3 · pai/mãe", quando: "Respondeu 1", texto: t.m3_pai, card },
     { codigo: "M3 · atleta", quando: "Respondeu 2", texto: t.m3_atleta, card },
@@ -136,6 +152,8 @@ export function roteiroDoIdioma(idioma: IdiomaChatbot): MensagemRoteiro[] {
       quando: "24h depois do card, se ainda não preencheu",
       texto: `${t.m4_antes}\n\n${LINK_CARD_EXEMPLO}\n\n${t.m4_depois}\n${opcoes(t.opcoes_m4)}`,
       card,
+      lista: t.lista.botao,
+      notaLista: "Com as opções clicáveis, sai em duas mensagens: primeiro o card, depois a pergunta com a lista.",
     },
     {
       codigo: "M5",
@@ -145,7 +163,7 @@ export function roteiroDoIdioma(idioma: IdiomaChatbot): MensagemRoteiro[] {
     },
     { codigo: "M6", quando: "Pediu atendente, tem dúvida, ou respondeu depois do fim — a equipe é avisada", texto: t.m6 },
     { codigo: "M7", quando: "Respondeu “agora não” no M4 — entra na nutrição", texto: t.m7 },
-    { codigo: "M9", quando: "Respondeu fora das opções (na 2ª vez, vira M6)", texto: `${t.m9}\n\n1 …\n2 …` },
+    { codigo: "M9", quando: "Respondeu fora das opções (na 2ª vez, vira M6)", texto: `${t.m9}\n\n1 …\n2 …`, lista: t.lista.botao },
     { codigo: "M10", quando: "Escreveu SAIR / STOP / SALIR — nunca mais recebe", texto: t.m10 },
   );
   return lista;

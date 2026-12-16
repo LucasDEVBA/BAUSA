@@ -197,6 +197,12 @@ const pareceDuvida = (texto) =>
 
 const ehReiniciarTeste = (texto) => palavras(texto) === '#reiniciar';
 
+/** O texto é exatamente o "Agora não" da lista do lembrete (toque, em qualquer idioma). */
+const ehToqueAgoraNao = (texto) => {
+  const alvo = palavras(texto);
+  return Boolean(alvo) && IDIOMAS.some((i) => palavras(TEXTOS[i].opcoes_m4[1]) === alvo);
+};
+
 // ─── Idioma e origem da primeira mensagem ────────────────────────
 const MARCAS_IDIOMA = {
   pt: ['ola', 'oi', 'bom dia', 'boa tarde', 'boa noite', 'tudo bem', 'quero', 'gostaria', 'informacao',
@@ -255,6 +261,14 @@ const montarM4 = (idioma, url) => {
   return `${t.m4_antes}\n\n${url}\n\n${t.m4_depois}\n${listaOpcoes(t.opcoes_m4)}`;
 };
 
+// Com a lista ligada, o lembrete sai em duas mensagens: o card (o link
+// continua com prévia) e a pergunta com a lista — a lista não leva card.
+const montarM4Card = (idioma, url) => `${textosDo(idioma).m4_antes}\n\n${url}`;
+const montarM4Pergunta = (idioma) => {
+  const t = textosDo(idioma);
+  return `${t.m4_depois}\n${listaOpcoes(t.opcoes_m4)}`;
+};
+
 const montarM5 = (idioma, url) => {
   const t = textosDo(idioma);
   return `${t.m5_antes}\n\n${url}\n\n${t.m5_depois}`;
@@ -263,6 +277,16 @@ const montarM5 = (idioma, url) => {
 const montarM9 = (etapa, idioma) => {
   const cabeca = etapa === ETAPA.IDIOMA ? TEXTOS.m9_idioma : textosDo(idioma).m9;
   return `${cabeca}\n\n${listaOpcoes(opcoesDaEtapa(etapa, idioma))}`;
+};
+
+// Lista de opções clicável (chave "Opções clicáveis" na aba Chatbot). Só muda
+// o FORMATO: o texto segue com as opções numeradas, e o toque na lista chega
+// como o título da opção — o mesmo texto que a pessoa poderia digitar.
+const listaDaEtapa = (etapa, idioma) => {
+  const itens = opcoesDaEtapa(etapa, idioma);
+  if (!itens.length) return null;
+  const rotulos = etapa === ETAPA.IDIOMA ? TEXTOS.lista_idioma : textosDo(idioma).lista;
+  return { titulo: rotulos.titulo, botao: rotulos.botao, itens };
 };
 
 const montarCard = (idioma, url) => {
@@ -289,10 +313,13 @@ const slugDoLink = (execucaoId) =>
 // ─── Gate (as duas travas) ───────────────────────────────────────
 const normalizarConfig = (bruto) => {
   const v = typeof bruto === 'string' ? JSON.parse(bruto) : bruto;
-  if (!v || typeof v !== 'object') return { modo: 'desligado', testadores: [], teste_acelerado: true };
+  if (!v || typeof v !== 'object') {
+    return { modo: 'desligado', testadores: [], teste_acelerado: true, opcoes_clicaveis: false };
+  }
   const modo = ['desligado', 'teste', 'global'].includes(v.modo) ? v.modo : 'desligado';
   const testadores = Array.isArray(v.testadores) ? v.testadores.map(digitos).filter((t) => t.length >= 8) : [];
-  return { modo, testadores, teste_acelerado: v.teste_acelerado !== false };
+  // Lista clicável nasce desligada: só `true` explícito liga.
+  return { modo, testadores, teste_acelerado: v.teste_acelerado !== false, opcoes_clicaveis: v.opcoes_clicaveis === true };
 };
 
 // Número inteiro, sem o 9º dígito do celular BR (a Z-API às vezes o omite) e
@@ -382,15 +409,28 @@ function criarBot({
 
   // Toda mensagem ao contato passa por aqui: a regra dura (virou lead → para)
   // é conferida ANTES de cada envio, não só na entrada.
-  const enviar = async (ctx, rotulo, texto, card = null) => {
+  const enviar = async (ctx, rotulo, texto, card = null, lista = null) => {
     if (!ctx.teste) {
       const lead = await repo.buscarLead(ctx.telefone);
       if (lead) throw new VirouLead(lead.formSubmissionId);
     }
-    const r = await envio.enviar({ telefone: ctx.telefone, nome: ctx.contato?.nome || null, texto, card });
+    const opcoes = lista && ctx.cfg?.opcoes_clicaveis === true ? lista : null;
+    const r = await envio.enviar({ telefone: ctx.telefone, nome: ctx.contato?.nome || null, texto, card, opcoes });
     if (!r || r.enviado !== true) throw new Error(`envio_falhou:${r?.motivo || 'desconhecido'}`);
     ctx.v.ultimo_envio_at = iso();
-    await evento(ctx, 'mensagem_enviada', { mensagem: rotulo, idioma: ctx.v.idioma || null });
+    const detalhe = { mensagem: rotulo, idioma: ctx.v.idioma || null };
+    // 'lista' = saiu clicável; 'texto' = a Z-API recusou e saiu numerado.
+    if (opcoes) detalhe.formato = r.formato || 'desconhecido';
+    await evento(ctx, 'mensagem_enviada', detalhe);
+  };
+
+  // Tag de nutrição é melhor esforço: a conversa já fechou, falhar aqui não a reabre.
+  const marcarNutricao = async (ctx) => {
+    try {
+      await repo.adicionarTag(ctx.contato, 'nutricao');
+    } catch (e) {
+      log('WARN', 'chatbot_tag_falhou', { execucao: ctx.exec.id, error: e.message });
+    }
   };
 
   const encerrar = async (ctx, status, motivo, tipoEvento, detalhe = {}) => {
@@ -514,7 +554,7 @@ function criarBot({
       await passarParaHumano(ctx, 'respostas_fora_das_opcoes', texto);
       return 'handoff';
     }
-    await enviar(ctx, 'M9', montarM9(ctx.v.etapa, ctx.v.idioma));
+    await enviar(ctx, 'M9', montarM9(ctx.v.etapa, ctx.v.idioma), null, listaDaEtapa(ctx.v.etapa, ctx.v.idioma));
     await salvar(ctx, { status: 'aguardando_resposta' });
     return 'm9';
   };
@@ -548,11 +588,11 @@ function criarBot({
     if (idioma) {
       ctx.v.idioma = idioma;
       ctx.v.idioma_origem = 'detectado';
-      await enviar(ctx, 'M2', montarM2(idioma, false));
+      await enviar(ctx, 'M2', montarM2(idioma, false), null, listaDaEtapa(ETAPA.PERFIL, idioma));
       await aguardar(ctx, ETAPA.PERFIL, prazo(ctx, 'resposta'));
       return 'm2';
     }
-    await enviar(ctx, 'M1', montarM1());
+    await enviar(ctx, 'M1', montarM1(), null, listaDaEtapa(ETAPA.IDIOMA, null));
     await aguardar(ctx, ETAPA.IDIOMA, prazo(ctx, 'resposta'));
     return 'm1';
   };
@@ -593,7 +633,7 @@ function criarBot({
     if (etapa === ETAPA.IDIOMA) {
       ctx.v.idioma = escolha;
       ctx.v.idioma_origem = 'escolhido';
-      await enviar(ctx, 'M2', montarM2(escolha, true));
+      await enviar(ctx, 'M2', montarM2(escolha, true), null, listaDaEtapa(ETAPA.PERFIL, escolha));
       await aguardar(ctx, ETAPA.PERFIL, prazo(ctx, 'resposta'));
       return 'm2';
     }
@@ -609,11 +649,7 @@ function criarBot({
     }
     await enviar(ctx, 'M7', textosDo(ctx.v.idioma).m7);
     await encerrar(ctx, 'concluida', 'agora_nao', 'concluiu');
-    try {
-      await repo.adicionarTag(ctx.contato, 'nutricao');
-    } catch (e) {
-      log('WARN', 'chatbot_tag_falhou', { execucao: ctx.exec.id, error: e.message });
-    }
+    await marcarNutricao(ctx);
     return 'm7';
   };
 
@@ -679,6 +715,21 @@ function criarBot({
         await evento(ctx, 'resposta_recebida', { etapa: ctx.v.etapa, retomada: true });
         return responder(ctx, texto, tipo);
       }
+    }
+    // Toque em "Agora não" na lista do lembrete depois do fim: não é pedido de
+    // atendimento. Depois do M7 (já disse "agora não") fica em silêncio; depois
+    // do M5 recebe o M7 e entra na nutrição, como se tivesse tocado a tempo.
+    if (ehToqueAgoraNao(texto) && (motivo === 'agora_nao' || motivo === 'sem_resposta_final')) {
+      if (motivo === 'agora_nao') {
+        await salvar(ctx);
+        return 'agora_nao_repetido';
+      }
+      await enviar(ctx, 'M7', textosDo(ctx.v.idioma).m7);
+      ctx.v.motivo_fim = 'agora_nao';
+      await salvar(ctx);
+      await evento(ctx, 'botao_clicado', { etapa: ctx.v.etapa, opcao: 'agora_nao', tardio: true });
+      await marcarNutricao(ctx);
+      return 'm7';
     }
     // Respondeu depois do fim (M5, M7 ou abandono): a equipe assume (M6).
     await passarParaHumano(ctx, 'resposta_depois_do_fim', temTexto(texto) ? texto : `(${tipo})`);
@@ -936,7 +987,21 @@ function criarBot({
       return 'equipe_assumiu';
     }
     if (etapa === ETAPA.CARD) {
-      await enviar(ctx, 'M4', montarM4(ctx.v.idioma, ctx.v.link_url), montarCard(ctx.v.idioma, ctx.v.link_url));
+      const card = montarCard(ctx.v.idioma, ctx.v.link_url);
+      if (ctx.cfg?.opcoes_clicaveis === true) {
+        await enviar(ctx, 'M4', montarM4Card(ctx.v.idioma, ctx.v.link_url), card);
+        // O lembrete (card) já saiu: a pergunta é melhor esforço. Uma falha
+        // passageira aqui não pode encerrar a conversa nem reenviar o card —
+        // a pessoa ainda pode responder livre, e o M5 sai no prazo.
+        try {
+          await enviar(ctx, 'M4_opcoes', montarM4Pergunta(ctx.v.idioma), null, listaDaEtapa(ETAPA.LEMBRETE, ctx.v.idioma));
+        } catch (e) {
+          if (e instanceof VirouLead) throw e;
+          log('WARN', 'chatbot_pergunta_m4_falhou', { execucao: ctx.exec.id, error: e.message });
+        }
+      } else {
+        await enviar(ctx, 'M4', montarM4(ctx.v.idioma, ctx.v.link_url), card);
+      }
       ctx.v.lembrete1_em = iso();
       ctx.v.invalidas = 0;
       ctx.v.tentativas_envio = 0;
