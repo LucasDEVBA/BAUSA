@@ -467,8 +467,10 @@ const carregarBlocos = async (fluxoId) => {
 
 // ─── Chatbot de boas-vindas (WhatsApp) ──────────────────────────
 // Envio com o card clicável da Avaliação Estratégica (send-whatsapp custom +
-// /send-link). 200 com `results[0].success === false` também é falha.
-const enviarWhatsappBot = async ({ telefone, nome, texto, card }) => {
+// /send-link) ou com a lista de opções clicável (/send-option-list — o
+// send-whatsapp volta ao texto numerado se a Z-API recusar a lista).
+// 200 com `results[0].success === false` também é falha.
+const enviarWhatsappBot = async ({ telefone, nome, texto, card, opcoes }) => {
   if (!SEND_WHATSAPP_URL) return { enviado: false, motivo: 'sem_url' };
   const corpo = {
     record: { athlete_name: nome || 'Contato' },
@@ -483,6 +485,12 @@ const enviarWhatsappBot = async ({ telefone, nome, texto, card }) => {
       linkDescription: card.descricao,
       linkImage: card.imagem,
     });
+  } else if (opcoes?.itens?.length) {
+    corpo.optionList = {
+      title: opcoes.titulo,
+      buttonLabel: opcoes.botao,
+      options: opcoes.itens.map((titulo, i) => ({ id: String(i + 1), title: titulo })),
+    };
   }
   const payload = JSON.stringify(corpo);
   const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) };
@@ -497,7 +505,7 @@ const enviarWhatsappBot = async ({ telefone, nome, texto, card }) => {
   }
   const resultado = Array.isArray(resposta.results) ? resposta.results[0] : null;
   if (resposta.success !== true || resultado?.success === false) return { enviado: false, motivo: 'zapi_falhou' };
-  return { enviado: true };
+  return { enviado: true, formato: resultado?.formato || null };
 };
 
 let botBoasVindas = null;

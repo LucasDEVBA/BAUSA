@@ -626,6 +626,21 @@ O BAUSA Engine é a plataforma de operações usada pelo CEO/Head. Compartilha o
 > mensagem**; uma conversa por contato (dedupe `boas_vindas`); equipe respondeu
 > por fora = o bot sai. O `chatbot-autonomo` não responde quem está numa conversa
 > aberta do bot. Guard: `tests/chatbot-boas-vindas-invariants.test.js`.
+> **Opções clicáveis (2026-12-15):** chave `chatbot_boas_vindas.opcoes_clicaveis`
+> (nasce `false`, só `true` liga) faz M1/M2/M9/M4 saírem como **lista de opções**
+> da Z-API (`/send-option-list`, via `send-whatsapp` custom + `optionList`) —
+> **enquete NÃO serve** (Z-API só envia enquete para grupo). O texto continua
+> numerado; o toque chega como `listResponseMessage` e o `zapi-inbox` o vira o
+> texto da opção. Z-API **recusou** a lista (4xx/`error`) → a mesma mensagem sai
+> como texto (`rejeitado` em `interpretarRespostaZapi`; 5xx nunca troca de
+> formato). Com a chave, o M4 sai em 2 mensagens (card + pergunta com lista); a
+> pergunta é **melhor esforço** (falha depois do card não encerra nem reenvia o card).
+> Toque repetido em "Agora não" depois do M7 = silêncio; depois do M5 = M7 + nutrição
+> (antes virava M6 + alerta ao CEO). Métrica: `fluxo_eventos.detalhe.formato`
+> (`lista`|`texto`|`desconhecido`). **Ligar a chave só depois do vai-pra-prod** das
+> 3 CFs (zapi-inbox antigo grava o toque como `other` e o bot o ignora). Botões da Z-API são
+> instáveis — se a lista quebrar numa atualização do WhatsApp, desligar a chave.
+> Guard: `tests/chatbot-opcoes-clicaveis.test.js`.
 
 > ⚠️ **Etapas e colunas do pipeline (T2/T10/T20/T21, migrations `*_status_deal_plano_escolhido`,
 > `*_plano_escolhido_ordem_board_retrocesso`, `*_deals_next_action_meta`).**
