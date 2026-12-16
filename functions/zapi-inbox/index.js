@@ -101,6 +101,20 @@ function primeiraUrl(...cands) {
   return null;
 }
 
+/** Texto da opção tocada numa lista (listResponseMessage) ou botão (buttonsResponseMessage). */
+function textoDaEscolha(p) {
+  const lista = p.listResponseMessage;
+  if (lista && typeof lista === 'object') {
+    const t = [lista.title, lista.message].find((v) => typeof v === 'string' && v.trim());
+    if (t) return t.trim();
+  }
+  const botao = p.buttonsResponseMessage;
+  if (botao && typeof botao === 'object' && typeof botao.message === 'string' && botao.message.trim()) {
+    return botao.message.trim();
+  }
+  return '';
+}
+
 /** Extrai { tipo, texto, mediaUrl, mimeType, fileName } — texto puro ou mídia. */
 function extrairConteudo(p) {
   // Z-API alterna entre text.message e body conforme o endpoint/versão
@@ -109,6 +123,16 @@ function extrairConteudo(p) {
     (p.text && typeof p.text.message === 'string' ? p.text.message.trim() : '') ||
     (typeof p.body === 'string' ? p.body.trim() : '');
   if (textoPuro) return { tipo: 'text', texto: textoPuro, mediaUrl: null, mimeType: null, fileName: null };
+  // Toque numa lista de opções (chatbot) ou num botão: vira o texto da opção
+  // escolhida — o mesmo que a pessoa digitaria. Sem isso o clique chegaria
+  // como 'other' e o bot o ignoraria.
+  const escolha = textoDaEscolha(p);
+  if (escolha) return { tipo: 'text', texto: escolha, mediaUrl: null, mimeType: null, fileName: null };
+  if (p.listResponseMessage || p.buttonsResponseMessage) {
+    // Toque sem título/descrição: o bot não tem o que interpretar e o ignora.
+    // Se aparecer, o formato da Z-API mudou — o log é o alarme.
+    log('WARN', 'zapi_escolha_sem_texto', { messageId: p.messageId || null });
+  }
   for (const t of TIPOS_MIDIA) {
     const m = p[t];
     if (m && typeof m === 'object') {

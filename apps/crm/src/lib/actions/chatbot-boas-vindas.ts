@@ -75,6 +75,7 @@ export async function salvarChatbotBoasVindas(input: unknown): Promise<Resultado
       action: "salvar_chatbot_boas_vindas",
       modo: config.modo,
       testadores: config.testadores.length,
+      opcoes_clicaveis: config.opcoes_clicaveis,
     });
     revalidatePath("/automacoes");
     return { success: true };

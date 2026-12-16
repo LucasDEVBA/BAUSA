@@ -11,6 +11,7 @@ import {
   Copy,
   Hand,
   Link2,
+  List,
   MessageCircle,
   MousePointerClick,
   Power,
@@ -103,7 +104,7 @@ export function ChatbotBoasVindasPanel({ painel }: { painel: ChatbotPainel }) {
       <FunilCard painel={painel} />
       <ConversasCard conversas={painel.conversas} />
       <LinksCard numero={painel.config.numero_whatsapp} />
-      <RoteiroCard />
+      <RoteiroCard clicaveis={painel.config.opcoes_clicaveis} />
     </div>
   );
 }
@@ -117,12 +118,14 @@ function ControleCard({ painel }: { painel: ChatbotPainel }) {
   const [modo, setModo] = useState<ModoChatbot>(atual);
   const [testadores, setTestadores] = useState(painel.config.testadores.join(", "));
   const [acelerado, setAcelerado] = useState(painel.config.teste_acelerado);
+  const [clicaveis, setClicaveis] = useState(painel.config.opcoes_clicaveis);
   const [numero, setNumero] = useState(painel.config.numero_whatsapp ?? "");
 
   const sujo =
     modo !== atual ||
     testadores !== painel.config.testadores.join(", ") ||
     acelerado !== painel.config.teste_acelerado ||
+    clicaveis !== painel.config.opcoes_clicaveis ||
     numero !== (painel.config.numero_whatsapp ?? "");
 
   const salvar = async () => {
@@ -140,6 +143,7 @@ function ControleCard({ painel }: { painel: ChatbotPainel }) {
         modo,
         testadores: testadores.split(/[,\n;]/).map((t) => t.trim()).filter(Boolean),
         teste_acelerado: acelerado,
+        opcoes_clicaveis: clicaveis,
         numero_whatsapp: numero.trim(),
       });
       if (!r.success) {
@@ -232,6 +236,20 @@ function ControleCard({ painel }: { painel: ChatbotPainel }) {
           Business para a pessoa não receber duas boas-vindas.
         </p>
       ) : null}
+
+      <label className="flex items-start gap-2 text-xs text-muted-foreground">
+        <input
+          type="checkbox"
+          checked={clicaveis}
+          onChange={(e) => setClicaveis(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary)]"
+        />
+        <span>
+          <strong className="text-foreground">Opções clicáveis</strong> — as perguntas chegam com um botão que abre a lista
+          de opções, e a pessoa escolhe com um toque. Os números continuam no texto: se a lista não aparecer no celular dela,
+          é só responder com o número. Se o WhatsApp mudar e a lista parar de funcionar, desmarque aqui.
+        </span>
+      </label>
 
       <label className="block max-w-sm">
         <span className="text-xs font-semibold text-muted-foreground">Número do WhatsApp onde o bot atende</span>
@@ -441,7 +459,7 @@ function LinksCard({ numero }: { numero: string | undefined }) {
 }
 
 // ─── Roteiro (somente leitura) ───────────────────────────────────────────
-function RoteiroCard() {
+function RoteiroCard({ clicaveis }: { clicaveis: boolean }) {
   const [idioma, setIdioma] = useState<IdiomaChatbot>("pt");
   const roteiro = useMemo(() => roteiroDoIdioma(idioma), [idioma]);
   return (
@@ -490,7 +508,14 @@ function RoteiroCard() {
                   <p className="text-[11px] text-muted-foreground">{m.card.descricao}</p>
                 </div>
               ) : null}
+              {clicaveis && m.lista ? (
+                <p className="mt-2 flex items-center justify-center gap-1.5 border-t border-sys-green/20 pt-2 text-xs font-semibold text-primary">
+                  <List className="h-3.5 w-3.5" aria-hidden />
+                  {m.lista}
+                </p>
+              ) : null}
             </Bolha>
+            {clicaveis && m.notaLista ? <p className="text-[11px] text-label-tertiary">{m.notaLista}</p> : null}
           </li>
         ))}
       </ol>

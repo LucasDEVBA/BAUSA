@@ -3,6 +3,7 @@
   "m1": "Bem-vindo à Bolsa Atleta USA 🦅\n\nEstruturamos projetos de vida estratégicos para jovens esportistas que desejam construir caminhos educacionais e esportivos nos Estados Unidos.\n\nEscolha seu idioma / Choose your language / Elige tu idioma",
   "opcoes_idioma": ["🇧🇷 Português", "🇺🇸 English", "🇪🇸 Español"],
   "m9_idioma": "Para seguirmos, responda apenas com o número de uma das opções.\nTo continue, please reply with just the number of one of the options.\nPara continuar, responde solo con el número de una de las opciones.",
+  "lista_idioma": { "titulo": "Escolha / Choose / Elige", "botao": "Idioma / Language" },
   "pt": {
     "m2_apos_m1": "Perfeito.\n\nNosso trabalho é posicionar e acompanhar cada atleta ao longo de uma jornada estruturada, conectando jovens esportistas a instituições educacionais e esportivas de excelência, sempre de acordo com seu potencial e etapa de desenvolvimento.\n\nPara direcionarmos você da melhor forma, me conta:",
     "m2_direto": "Bem-vindo à Bolsa Atleta USA 🦅\n\nEstruturamos projetos de vida estratégicos para jovens esportistas que desejam construir caminhos educacionais e esportivos nos Estados Unidos.\n\nNosso trabalho é posicionar e acompanhar cada atleta ao longo de uma jornada estruturada, conectando jovens esportistas a instituições educacionais e esportivas de excelência, sempre de acordo com seu potencial e etapa de desenvolvimento.\n\nPara direcionarmos você da melhor forma, me conta:",
@@ -20,7 +21,8 @@
     "m6": "Claro. Nossa equipe já foi avisada, e uma pessoa vai continuar esta conversa com você por aqui o mais breve possível.",
     "m7": "Sem problema. A Avaliação Estratégica continua disponível sempre que fizer sentido para você.\n\nSe surgir qualquer dúvida, é só responder esta mensagem.\n\n— Equipe *Bolsa Atleta USA*",
     "m9": "Para seguirmos, responda apenas com o número de uma das opções:",
-    "m10": "Tudo certo. Você não receberá mais mensagens automáticas da Bolsa Atleta USA.\n\nSe quiser retomar o contato, é só escrever aqui."
+    "m10": "Tudo certo. Você não receberá mais mensagens automáticas da Bolsa Atleta USA.\n\nSe quiser retomar o contato, é só escrever aqui.",
+    "lista": { "titulo": "Escolha uma opção", "botao": "Ver opções" }
   },
   "en": {
     "m2_direto": "Welcome to BAU Global 🦅\n\nWe structure strategic life projects for young athletes who want to build academic and athletic pathways in the United States.\nOur work is to position and support each athlete throughout a structured journey, connecting young athletes with top academic and athletic institutions, always according to their potential and stage of development.\n\nTo guide you in the best way, choose an option below:",
@@ -38,7 +40,8 @@
     "m6": "Of course. Our team has been notified, and someone will continue this conversation with you here as soon as possible.",
     "m7": "No problem. The Strategic Assessment is available whenever it makes sense for you.\n\nIf any questions come up, just reply to this message.\n\n— The *BAU Global* team",
     "m9": "To continue, please reply with just the number of one of the options:",
-    "m10": "All set. You will no longer receive automated messages from BAU Global.\n\nIf you would like to get back in touch, just write here."
+    "m10": "All set. You will no longer receive automated messages from BAU Global.\n\nIf you would like to get back in touch, just write here.",
+    "lista": { "titulo": "Choose an option", "botao": "See options" }
   },
   "es": {
     "m2_direto": "Bienvenido a BAU Global 🦅\n\nEstructuramos proyectos de vida estratégicos para jóvenes deportistas que desean construir caminos educativos y deportivos en los Estados Unidos.\nNuestro trabajo es posicionar y acompañar a cada atleta a lo largo de una trayectoria estructurada, conectando jóvenes deportistas con instituciones educativas y deportivas de excelencia, siempre de acuerdo con su potencial y etapa de desarrollo.\n\nPara orientarte mejor, elige una opción abajo:",
@@ -56,7 +59,8 @@
     "m6": "Claro. Nuestro equipo ya fue avisado, y una persona continuará esta conversación contigo por aquí lo antes posible.",
     "m7": "Sin problema. La Evaluación Estratégica sigue disponible cuando tenga sentido para ti.\n\nSi surge cualquier duda, solo responde este mensaje.\n\n— Equipo *BAU Global*",
     "m9": "Para continuar, responde solo con el número de una de las opciones:",
-    "m10": "Listo. Ya no recibirás mensajes automáticos de BAU Global.\n\nSi quieres retomar el contacto, solo escribe aquí."
+    "m10": "Listo. Ya no recibirás mensajes automáticos de BAU Global.\n\nSi quieres retomar el contacto, solo escribe aquí.",
+    "lista": { "titulo": "Elige una opción", "botao": "Ver opciones" }
   },
   "entradas": {
     "instagram": {
