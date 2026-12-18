@@ -64,7 +64,7 @@ describe("POST /api/mcp (stateless)", () => {
     expect(lista.status).toBe(200);
     const ferramentas = (await lista.json()) as { result: { tools: { name: string; _meta?: { ui?: { visibility?: string[] } } }[] } };
     const soDaTela = ferramentas.result.tools.filter((t) => t._meta?.ui?.visibility?.join() === "app");
-    expect(ferramentas.result.tools).toHaveLength(20);
+    expect(ferramentas.result.tools).toHaveLength(23); // 14 leituras + 3 preparos + 6 só-da-tela
     expect(soDaTela).toHaveLength(6);
 
     const chamada = await post(

@@ -116,7 +116,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .primario:hover:not(:disabled) { background: var(--blue-strong); }
 [data-theme="dark"] .primario { color: #0b1220; }
 .perigo { color: var(--red); }
-.armado, .armado:hover:not(:disabled) { background: var(--burgundy); border-color: var(--burgundy); color: #fff; }
+.armado, .armado:hover:not(:disabled), .perigo-cheio, .perigo-cheio:hover:not(:disabled) { background: var(--burgundy); border-color: var(--burgundy); color: #fff; }
 [data-theme="dark"] .armado { color: #0b1220; }
 .ativo, .ativo:hover:not(:disabled) { background: var(--blue-soft); border-color: var(--blue); color: var(--blue-strong); }
 .link, .link:hover:not(:disabled) { background: none; border: none; color: var(--blue-strong); padding: 0.25rem; min-height: auto; text-decoration: underline; text-underline-offset: 2px; }
@@ -166,3 +166,4 @@ details summary { cursor: pointer; color: var(--blue-strong); font-weight: 600; 
 @media (prefers-reduced-motion: no-preference) {
   button, .item-clicavel { transition: background-color 120ms ease, border-color 120ms ease; }
 }
+.quebra { overflow-wrap: anywhere; }

@@ -5,9 +5,13 @@
 // do App (callServerTool → /api/mcp com o token OAuth da pessoa). Gerada para
 // src/lib/mcp/tela-html.generated.ts por scripts/gerar-tela-mcp.mjs.
 //
-// Ações (aprovar, reprovar, mover, tarefa, enviar) são ferramentas SÓ-DA-TELA
-// e pedem 2 cliques (armar → confirmar). A chave de idempotência nasce ao
-// armar e acompanha a tentativa: duplo clique não executa duas vezes.
+// Ações (aprovar, reprovar, mover, tarefa, enviar) são ferramentas SÓ-DA-TELA.
+// Nas telas de consulta pedem 2 cliques (armar → confirmar). No QUADRO que o
+// Claude prepara a partir do chat (preparar_*) e no compositor, o quadro já é
+// a confirmação: 1 clique em "Confirmar"/"Enviar". Nas telas de consulta a
+// chave de idempotência nasce no clique; no quadro ela vem do servidor
+// (`chave_quadro`) e sobrevive a redesenho e a conversa reaberta: o mesmo
+// quadro nunca executa a mesma ação 2 vezes.
 // ════════════════════════════════════════════════════════════════════════
 
 import type { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables, McpUiHostContext } from "@modelcontextprotocol/ext-apps";
@@ -28,13 +32,18 @@ type Dados = Record<string, unknown>;
 type Filho = Node | string | number | null | undefined | false;
 type Props = Record<string, unknown> | null;
 /** `atencao`: deu certo, mas com ressalva que a pessoa precisa ler (aviso da action). */
-type Resultado = { ok: boolean; mensagem: string; atencao?: boolean };
+/** `mesmaChave`: a ação pode ter rodado ou ainda estar rodando — tentar de novo só com a MESMA chave. */
+type Resultado = { ok: boolean; mensagem: string; atencao?: boolean; mesmaChave?: boolean };
 type TipoAviso = "ok" | "erro" | "info" | "atencao";
 
 interface Visao {
   ferramenta: string;
   args: Dados;
   resultado: CallToolResult;
+  /** Quadro já confirmado/descartado: redesenhar não devolve o botão (sem 2ª execução). */
+  concluido?: { tipo: TipoAviso; mensagem: string; resumo?: string };
+  /** Tentativa atual do quadro (cada erro avança; a chave de cada uma deriva de `chave_quadro`). */
+  tentativa?: number;
 }
 
 interface Etapa {
@@ -54,6 +63,13 @@ interface Sessao {
 
 const FUSO = "America/Sao_Paulo";
 const MARGEM_SESSAO_MS = 60_000;
+/** Quadro preparado no chat vale 30 min: conversa reaberta dias depois não reexibe um "Confirmar" vivo. */
+const VALIDADE_QUADRO_MS = 30 * 60_000;
+/** Tentativas por quadro: a chave da tentativa N é `chave_quadro` com o último dígito hex = N. */
+const TENTATIVAS_QUADRO = 16;
+/** Quadros mantêm o mesmo DOM entre redesenhos: edição, "Aguarde…" e resultado não se perdem. */
+const QUADROS = new Set(["compor_mensagem", "preparar_decisao_lead", "preparar_mudanca_etapa", "preparar_tarefa"]);
+const quadrosVivos = new WeakMap<Visao, HTMLElement>();
 const MENSAGEM_MIN = 5;
 const MENSAGEM_MAX = 2000;
 const LINK_AGENDAMENTO_PADRAO = "https://bolsaatletausa.com/agendar";
@@ -61,6 +77,10 @@ const META_FERRAMENTA = "bausa/ferramenta";
 const META_ORIGEM = "bausa/origem";
 /** O token da sessão vem SÓ no _meta (o texto do resultado não o carrega). */
 const META_TOKEN_TELA = "bausa/tokenTela";
+/** Marca local: a chamada não chegou a ter resposta (rede/timeout) — o servidor pode ter executado. */
+const META_TRANSPORTE = "bausa/falhaTransporte";
+/** Frase do servidor (acoes.ts) para a mesma chave ainda executando. */
+const EM_ANDAMENTO = /ainda está em andamento/i;
 
 const TITULOS: Record<string, string> = {
   buscar_leads: "Busca de leads",
@@ -77,6 +97,9 @@ const TITULOS: Record<string, string> = {
   marketing_cac: "Marketing e CAC",
   saude_sistema: "Saúde do sistema",
   compor_mensagem: "Mensagem para a família",
+  preparar_decisao_lead: "Confirmar decisão da fila",
+  preparar_mudanca_etapa: "Confirmar mudança de etapa",
+  preparar_tarefa: "Confirmar tarefa",
 };
 
 const ROTULOS: Record<string, string> = {
@@ -249,13 +272,27 @@ async function chamar(nome: string, args: Dados): Promise<CallToolResult> {
   try {
     return await app.callServerTool({ name: nome, arguments: args });
   } catch (e) {
-    return { content: [{ type: "text", text: e instanceof Error ? e.message : "Falha na comunicação com o Engine." }], isError: true };
+    return {
+      content: [{ type: "text", text: e instanceof Error ? e.message : "Falha na comunicação com o Engine." }],
+      isError: true,
+      _meta: { [META_TRANSPORTE]: true },
+    };
   }
 }
 
-async function obterSessao(forcar = false): Promise<Sessao> {
+let sessaoPendente: Promise<Sessao> | null = null;
+
+function obterSessao(forcar = false): Promise<Sessao> {
   const valida = sessao && Date.parse(sessao.expira_em ?? "") - Date.now() > MARGEM_SESSAO_MS;
-  if (!forcar && sessao && valida) return sessao;
+  if (!forcar && sessao && valida) return Promise.resolve(sessao);
+  if (!forcar && sessaoPendente) return sessaoPendente;
+  sessaoPendente = buscarSessao().finally(() => {
+    sessaoPendente = null;
+  });
+  return sessaoPendente;
+}
+
+async function buscarSessao(): Promise<Sessao> {
   const r = await chamar("abrir_sessao_tela", {});
   const d = dadosDe(r);
   const token = obj(r._meta)[META_TOKEN_TELA];
@@ -282,10 +319,16 @@ async function executarAcao(nome: string, args: Dados, idempotencia: string): Pr
       return { ok: true, mensagem: texto(d?.mensagem ?? "Feito."), atencao: d?.atencao === true };
     }
     // Token vencido é recusado ANTES de registrar a ação: refazer com a mesma chave é seguro.
-    if (!/sessão da tela expirou/i.test(msg)) return { ok: false, mensagem: msg || "Não foi possível concluir." };
+    if (!/sessão da tela expirou/i.test(msg)) {
+      const mesmaChave = obj(r._meta)[META_TRANSPORTE] === true || EM_ANDAMENTO.test(msg);
+      return { ok: false, mensagem: msg || "Não foi possível concluir.", mesmaChave };
+    }
   }
-  return { ok: false, mensagem: "A sessão da tela expirou. Peça ao Claude para abrir a tela de novo." };
+  return { ok: false, mensagem: "A sessão da tela expirou. Peça ao Claude para abrir a tela de novo.", mesmaChave: true };
 }
+
+/** Valor vindo de dados (nome, texto da família, título) vai entre aspas JSON para o Claude não o ler como relato da tela. */
+const citar = (v: unknown): string => JSON.stringify(typeof v === "string" ? v : texto(v));
 
 async function contarAoClaude(fato: string): Promise<void> {
   try {
@@ -331,7 +374,8 @@ function abrirLocal(nome: string, args: Dados, dados: Dados): void {
 
 async function recarregar(): Promise<void> {
   const atual = pilha[pilha.length - 1];
-  if (!atual || atual.ferramenta === "compor_mensagem") return;
+  // Quadro nunca é re-buscado: preparar de novo geraria outra chave e outra validade.
+  if (!atual || QUADROS.has(atual.ferramenta)) return;
   const r = await chamar(atual.ferramenta, atual.args);
   if (!r.isError) pilha[pilha.length - 1] = { ...atual, resultado: r };
   desenhar();
@@ -360,6 +404,14 @@ interface OpcoesBotao {
   aoConcluir?: (r: Resultado) => void;
   /** Rótulo final: o botão fica travado depois do sucesso (envio, tarefa) — sem 2º envio por engano. */
   concluido?: string;
+  /** Quadro de confirmação (o próprio quadro é o "tem certeza?"): executa no 1º clique. */
+  umClique?: boolean;
+  /** Chave estável do quadro (em vez de uma nova por clique). */
+  chave?: () => string | null;
+  /** Clique aceito: trava o quadro (campos, abas, Descartar) antes de executar. */
+  aoIniciar?: () => void;
+  /** Falhou: destrava para corrigir e tentar de novo. */
+  aoFalhar?: (r: Resultado) => void;
 }
 
 function botaoAcao(o: OpcoesBotao): HTMLElement {
@@ -373,22 +425,27 @@ function botaoAcao(o: OpcoesBotao): HTMLElement {
     botao.disabled = false;
     cancelar.hidden = true;
   };
+  const armar = () => {
+    botao.textContent = o.confirmar;
+    botao.className = "armado";
+    cancelar.hidden = false;
+    botao.focus();
+  };
   cancelar.addEventListener("click", desarmar);
   botao.addEventListener("click", async () => {
     if (!chave) {
       const erro = o.validar?.() ?? null;
       if (erro) return avisar("erro", erro);
-      chave = novaChave();
+      const fixa = o.chave ? o.chave() : novaChave();
+      if (!fixa) return avisar("erro", "Muitas tentativas neste quadro. Peça ao Claude para preparar de novo.");
+      chave = fixa;
       limparAviso();
-      botao.textContent = o.confirmar;
-      botao.className = "armado";
-      cancelar.hidden = false;
-      botao.focus();
-      return;
+      if (!o.umClique) return armar();
     }
     botao.disabled = true;
     cancelar.hidden = true;
     botao.textContent = "Aguarde…";
+    o.aoIniciar?.();
     const r = await o.executar(chave);
     avisar(!r.ok ? "erro" : r.atencao ? "atencao" : "ok", r.mensagem);
     if (r.ok && o.concluido) {
@@ -398,6 +455,7 @@ function botaoAcao(o: OpcoesBotao): HTMLElement {
       desarmar();
     }
     if (r.ok) o.aoConcluir?.(r);
+    else o.aoFalhar?.(r);
   });
   return h("span", { class: "acoes" }, botao, cancelar);
 }
@@ -441,7 +499,7 @@ function formMoverDeal(dealId: string, etapaAtual: unknown, atleta: string): HTM
             detalhe_perda: sel.value === "perdido" ? detalhe.value.trim() : undefined,
           }, idem),
         aoConcluir: () => {
-          void contarAoClaude(`moveu o deal de ${atleta} para "${nomeEtapa(sel.value)}".`);
+          void contarAoClaude(`moveu o deal de ${citar(atleta)} para ${citar(nomeEtapa(sel.value))}.`);
           void recarregar();
         },
       }),
@@ -477,7 +535,7 @@ function formTarefa(dealId: string | null, atleta: string): HTMLElement {
           prioridade: prioridade.value,
           deal_id: dealId ?? undefined,
         }, idem),
-      aoConcluir: () => void contarAoClaude(`criou a tarefa "${titulo.value.trim()}".`),
+      aoConcluir: () => void contarAoClaude(`criou a tarefa ${citar(titulo.value.trim())}.`),
     }),
   );
 }
@@ -488,12 +546,12 @@ function botoesDecisao(leadId: string, atleta: string, aoConcluir: () => void): 
   return h("div", { class: "form" },
     h("div", { class: "acoes" },
       botaoAcao({ rotulo: "Aprovar", confirmar: "Confirmar aprovação", classe: "primario", executar: decidir(false),
-        aoConcluir: (r) => { void contarAoClaude(`aprovou o lead ${atleta}. Resultado do Engine: ${r.mensagem}`); aoConcluir(); } }),
+        aoConcluir: (r) => { void contarAoClaude(`aprovou o lead ${citar(atleta)}. Resultado do Engine: ${citar(r.mensagem)}`); aoConcluir(); } }),
       botaoAcao({ rotulo: "Aprovar sem mensagem", confirmar: "Confirmar sem mensagem", executar: decidir(true),
-        aoConcluir: (r) => { void contarAoClaude(`aprovou o lead ${atleta} sem mensagem automática. Resultado do Engine: ${r.mensagem}`); aoConcluir(); } }),
+        aoConcluir: (r) => { void contarAoClaude(`aprovou o lead ${citar(atleta)} sem mensagem automática. Resultado do Engine: ${citar(r.mensagem)}`); aoConcluir(); } }),
       botaoAcao({ rotulo: "Reprovar", confirmar: "Confirmar reprovação", classe: "perigo",
         executar: (idem) => executarAcao("acao_reprovar_lead", { lead_id: leadId, motivo: motivo.value.trim() || undefined }, idem),
-        aoConcluir: () => { void contarAoClaude(`reprovou o lead ${atleta}.`); aoConcluir(); } }),
+        aoConcluir: () => { void contarAoClaude(`reprovou o lead ${citar(atleta)}.`); aoConcluir(); } }),
     ),
     motivo,
   );
@@ -576,6 +634,8 @@ function abrirCompositor(d: Dados, canal: "whatsapp" | "email"): void {
     whatsapp_destino: d.guardian_whatsapp ?? d.athlete_whatsapp ?? null,
     email_destino: d.guardian_email ?? d.email ?? null,
     rascunho: { mensagem: "", assunto: null },
+    preparado_em: new Date().toISOString(),
+    chave_quadro: novaChave(),
   });
 }
 
@@ -770,62 +830,352 @@ function telaSaude(d: Dados): HTMLElement {
   );
 }
 
-function telaCompositor(d: Dados): HTMLElement {
+function telaCompositor(d: Dados, v: Visao): HTMLElement {
   const rascunho = obj(d.rascunho);
   let canal: "whatsapp" | "email" = d.canal === "email" ? "email" : "whatsapp";
   const leadId = String(d.lead_id ?? "");
   const atleta = texto(d.atleta);
-  const mensagem = h("textarea", { id: "msg-texto", maxlength: String(MENSAGEM_MAX), value: texto(rascunho.mensagem) === "—" ? "" : String(rascunho.mensagem) });
-  const assunto = h("input", { id: "msg-assunto", maxlength: "150", value: rascunho.assunto ? String(rascunho.assunto) : "" });
+  const responsavel = texto(d.responsavel);
+  const inicial = typeof rascunho.mensagem === "string" ? limparRascunho(rascunho.mensagem) : "";
+  const mensagem = h("textarea", { id: "msg-texto", maxlength: String(MENSAGEM_MAX), value: inicial });
+  const assunto = h("input", { id: "msg-assunto", maxlength: "150", value: typeof rascunho.assunto === "string" ? rascunho.assunto : "" });
   const blocoAssunto = h("div", { class: "campo" }, h("label", { for: "msg-assunto" }, "Assunto"), assunto);
   const contador = h("div", { class: "contador", "aria-live": "polite" });
   const destino = h("p", { class: "subtitulo" });
+  const links = h("div", { class: "aviso aviso-atencao quebra", hidden: true });
   const abas = h("div", { class: "acoes", role: "radiogroup", "aria-label": "Canal" });
+  // Texto inteiro sempre à vista: sem rolagem interna escondendo um trecho no fim.
+  const ajustarAltura = () => {
+    mensagem.style.height = "auto";
+    if (mensagem.scrollHeight > 0) mensagem.style.height = `${mensagem.scrollHeight + 2}px`;
+  };
   const pintar = () => {
     blocoAssunto.hidden = canal !== "email";
-    destino.textContent = `Para ${texto(d.responsavel)} (família de ${atleta}) · ${texto(canal === "whatsapp" ? d.whatsapp_destino : d.email_destino)}`;
+    destino.textContent = `Para ${responsavel} (família de ${atleta}) · ${texto(canal === "whatsapp" ? d.whatsapp_destino : d.email_destino)}`;
     contador.textContent = `${mensagem.value.trim().length}/${MENSAGEM_MAX}`;
+    const externos = linksExternos(mensagem.value);
+    links.hidden = externos.length === 0;
+    links.textContent = externos.length ? `Confira antes de enviar — link fora do site da Bolsa Atleta: ${externos.join(" · ")}` : "";
     abas.replaceChildren(
       h("button", { type: "button", role: "radio", "aria-checked": canal === "whatsapp" ? "true" : "false", class: canal === "whatsapp" ? "ativo" : "", onclick: () => { canal = "whatsapp"; pintar(); } }, "WhatsApp"),
       h("button", { type: "button", role: "radio", "aria-checked": canal === "email" ? "true" : "false", class: canal === "email" ? "ativo" : "", onclick: () => { canal = "email"; pintar(); } }, "E-mail"),
     );
+    ajustarAltura();
   };
   mensagem.addEventListener("input", pintar);
-  const link = sessao?.link_agendamento ?? LINK_AGENDAMENTO_PADRAO;
-  const inserirLink = h("button", { type: "button", onclick: () => { mensagem.value = `${mensagem.value.trimEnd()}\n\n${link}`; pintar(); mensagem.focus(); } }, "Inserir link de agendamento");
+  const inserirLink = h("button", {
+    type: "button",
+    onclick: () => {
+      mensagem.value = `${mensagem.value.trimEnd()}\n\n${sessao?.link_agendamento ?? LINK_AGENDAMENTO_PADRAO}`;
+      pintar();
+      mensagem.focus();
+    },
+  }, "Inserir link de agendamento");
   pintar();
+  requestAnimationFrame(ajustarAltura);
+  const nomeCanal = () => (canal === "whatsapp" ? "WhatsApp" : "E-mail");
+  return quadroPreparado(v, d, {
+    faixa: "Confira o texto: nada é enviado até você clicar Enviar.",
+    descrever: () => `${nomeCanal()} para ${responsavel} (família de ${atleta}): "${mensagem.value.trim()}"`,
+    resumo: [],
+    campos: [
+      destino,
+      abas,
+      blocoAssunto,
+      h("div", { class: "campo" }, h("label", { for: "msg-texto" }, "Mensagem"), mensagem, contador),
+      links,
+    ],
+    extras: [inserirLink],
+    botao: {
+      rotulo: "Enviar",
+      concluido: "Enviado ✓",
+      classe: "primario",
+      validar: () => {
+        const n = mensagem.value.trim().length;
+        if (n < MENSAGEM_MIN) return `Mensagem muito curta (mín. ${MENSAGEM_MIN}).`;
+        if (canal === "email" && !assunto.value.trim()) return "Informe o assunto do e-mail.";
+        return null;
+      },
+      executar: (idem) =>
+        executarAcao("acao_enviar_mensagem", { lead_id: leadId, canal, mensagem: mensagem.value.trim(), assunto: canal === "email" ? assunto.value.trim() : undefined }, idem),
+      contar: () => `enviou ${canal === "whatsapp" ? "um WhatsApp" : "um e-mail"} para a família de ${citar(atleta)}: ${citar(mensagem.value.trim().slice(0, 300))}`,
+    },
+  });
+}
+
+/** Rascunho vindo do Claude: sem espaço sobrando nem bloco de linhas em branco escondendo o fim. */
+function limparRascunho(t: string): string {
+  return t.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** Links que não são do site da Bolsa Atleta (o link de agendamento não alerta). */
+function linksExternos(t: string): string[] {
+  const achados = t.match(/https?:\/\/[^\s<>"']+/gi) ?? [];
+  const proprio = (u: string) => {
+    try {
+      const host = new URL(u).hostname.toLowerCase();
+      return host === "bolsaatletausa.com" || host.endsWith(".bolsaatletausa.com");
+    } catch {
+      return false;
+    }
+  };
+  return [...new Set(achados.filter((u) => !proprio(u)))];
+}
+
+// ─── Quadros (compositor e preparar_*) ─────────────────────────────────
+
+/** Sem `preparado_em` válido o quadro conta como vencido: falha fechada. */
+function quadroExpirado(d: Dados): boolean {
+  const em = typeof d.preparado_em === "string" ? Date.parse(d.preparado_em) : Number.NaN;
+  return !Number.isFinite(em) || Date.now() - em > VALIDADE_QUADRO_MS;
+}
+
+const QUADRO_VENCIDO = "Este quadro passou de 30 minutos. Nada foi feito — peça ao Claude para preparar de novo.";
+
+/** Chave da tentativa atual: `chave_quadro` com o último dígito hex = nº da tentativa. null = não dá para confirmar. */
+function chaveDoQuadro(d: Dados, v: Visao): string | null {
+  const base = typeof d.chave_quadro === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(d.chave_quadro) ? d.chave_quadro : null;
+  const n = v.tentativa ?? 0;
+  if (!base || n >= TENTATIVAS_QUADRO) return null;
+  return `${base.slice(0, -1)}${n.toString(16)}`;
+}
+
+function travarCampos(campos: HTMLElement[], travado: boolean): void {
+  for (const c of campos) {
+    const alvos = c.matches("input, select, textarea, button") ? [c] : [...c.querySelectorAll<HTMLElement>("input, select, textarea, button")];
+    for (const el of alvos) (el as HTMLInputElement).disabled = travado;
+  }
+}
+
+interface OpcoesQuadro {
+  /** Faixa do topo: quem propôs e que nada acontece antes do clique. */
+  faixa?: string;
+  /** Frase do que a ação faz, com os valores FINAIS (vai para o Claude e para o quadro fechado). */
+  descrever: () => string;
+  resumo: Filho[];
+  campos?: HTMLElement[];
+  /** Botões ao lado do principal que também travam durante a execução. */
+  extras?: HTMLElement[];
+  botao: Omit<OpcoesBotao, "umClique" | "confirmar" | "aoConcluir" | "chave" | "aoIniciar" | "aoFalhar"> & {
+    contar: (r: Resultado) => string;
+  };
+}
+
+/** O quadro que o Claude abriu a partir do pedido no chat: o próprio quadro é a confirmação (1 clique). */
+function quadroPreparado(v: Visao, d: Dados, o: OpcoesQuadro): HTMLElement {
+  if (v.concluido) {
+    return h("div", { class: "form" },
+      v.concluido.resumo ? h("section", { class: "cartao" }, h("p", { class: "texto-longo", style: "margin:0" }, v.concluido.resumo)) : null,
+      h("div", { class: `aviso aviso-${v.concluido.tipo}` }, v.concluido.mensagem));
+  }
+  const resumo = o.resumo.length ? h("section", { class: "cartao form" }, ...o.resumo) : null;
+  if (quadroExpirado(d)) return h("div", { class: "form" }, resumo, h("div", { class: "aviso aviso-info" }, QUADRO_VENCIDO));
+  const campos = o.campos ?? [];
+  const extras = o.extras ?? [];
+  const faixa = h("div", { class: "aviso aviso-info" }, o.faixa ?? "Proposto pelo Claude — confira antes de confirmar. Nada acontece até você clicar Confirmar.");
+  const indisponivel = h("div", { class: "aviso aviso-atencao", hidden: true });
+  let executando = false;
+  const descartar = h("button", { type: "button", class: "link" }, "Descartar");
+  descartar.addEventListener("click", () => {
+    if (executando) return;
+    const frase = o.descrever();
+    v.concluido = { tipo: "info", mensagem: "Descartado — nada foi feito.", resumo: frase };
+    aviso = null;
+    quadrosVivos.delete(v);
+    void contarAoClaude(`descartou a ação proposta (${citar(frase)}) — nada foi feito.`);
+    desenhar();
+  });
+  const { contar, validar, ...base } = o.botao;
+  const botao = botaoAcao({
+    ...base,
+    confirmar: base.rotulo,
+    umClique: true,
+    // Validade conferida no CLIQUE: quadro aberto há horas não executa.
+    validar: () => (quadroExpirado(d) ? QUADRO_VENCIDO : (validar?.() ?? null)),
+    chave: () => chaveDoQuadro(d, v),
+    aoIniciar: () => {
+      executando = true;
+      descartar.hidden = true;
+      travarCampos([...campos, ...extras], true);
+    },
+    aoFalhar: (r) => {
+      executando = false;
+      // Falha registrada no servidor: a próxima tentativa usa outra chave. Rede/em andamento: a mesma.
+      if (!r.mesmaChave) v.tentativa = (v.tentativa ?? 0) + 1;
+      descartar.hidden = false;
+      travarCampos([...campos, ...extras], false);
+    },
+    aoConcluir: (r) => {
+      executando = false;
+      v.concluido = { tipo: r.atencao ? "atencao" : "ok", mensagem: r.mensagem, resumo: o.descrever() };
+      faixa.hidden = true;
+      indisponivel.hidden = true;
+      void contarAoClaude(contar(r));
+    },
+  });
+  // Chave de ações desligada / conexão sem ações: avisa já, em vez de só no clique (o clique confere de novo).
+  void obterSessao().then((s) => {
+    if (s.acoes_disponiveis || v.concluido || executando) return;
+    indisponivel.textContent = `${s.motivo ?? "Ações indisponíveis nesta conexão."} Nada foi feito.`;
+    indisponivel.hidden = false;
+  });
   return h("div", { class: "form" },
-    destino,
-    abas,
-    blocoAssunto,
-    h("div", { class: "campo" }, h("label", { for: "msg-texto" }, "Mensagem"), mensagem, contador),
-    h("div", { class: "aviso aviso-info" }, "Nada é enviado até você clicar Enviar e confirmar."),
-    h("div", { class: "acoes" },
-      inserirLink,
-      botaoAcao({
-        rotulo: "Enviar",
-        confirmar: "Confirmar envio",
-        concluido: "Enviado ✓",
-        classe: "primario",
-        validar: () => {
-          const n = mensagem.value.trim().length;
-          if (n < MENSAGEM_MIN) return `Mensagem muito curta (mín. ${MENSAGEM_MIN}).`;
-          if (canal === "email" && !assunto.value.trim()) return "Informe o assunto do e-mail.";
-          return null;
-        },
-        executar: (idem) => executarAcao("acao_enviar_mensagem", { lead_id: leadId, canal, mensagem: mensagem.value.trim(), assunto: canal === "email" ? assunto.value.trim() : undefined }, idem),
-        aoConcluir: () => {
-          mensagem.disabled = true;
-          assunto.disabled = true;
-          inserirLink.disabled = true;
-          void contarAoClaude(`enviou ${canal === "whatsapp" ? "um WhatsApp" : "um e-mail"} para a família de ${atleta}: "${mensagem.value.trim().slice(0, 300)}"`);
-        },
-      }),
-    ),
+    faixa,
+    resumo,
+    ...campos,
+    indisponivel,
+    h("div", { class: "acoes" }, ...extras, botao, descartar),
   );
 }
 
-const TELAS: Record<string, (d: Dados) => HTMLElement> = {
+const VERBO_DECISAO: Record<string, string> = { aprovar: "Aprovar", aprovar_sem_mensagem: "Aprovar sem mensagem", reprovar: "Reprovar" };
+
+function telaPrepararDecisao(d: Dados, v: Visao): HTMLElement {
+  const decisao = typeof d.decisao === "string" && d.decisao in VERBO_DECISAO ? d.decisao : "aprovar";
+  const verbo = VERBO_DECISAO[decisao];
+  const leadId = String(d.lead_id ?? "");
+  const atleta = texto(d.atleta);
+  const reprovar = decisao === "reprovar";
+  const motivo = h("input", { id: "prep-motivo", maxlength: "500", placeholder: "Opcional", value: typeof d.motivo === "string" ? d.motivo : "" });
+  return quadroPreparado(v, d, {
+    descrever: () => `${verbo}: ${atleta}${reprovar && motivo.value.trim() ? ` (motivo: ${motivo.value.trim()})` : ""}`,
+    resumo: [
+      h("div", { class: "item-topo" }, h("span", { class: "item-titulo" }, `${verbo}: ${atleta}`), chipClasse(d.classe_ia), chip(num(d.score_financeiro) !== null ? `Score ${d.score_financeiro}` : null)),
+      h("div", { class: "item-sub" }, `${texto(d.responsavel)} · ${texto(d.profissao)} · ${texto(d.faixa)}`),
+      d.motivo_ia ? h("p", { class: "texto-longo clamp", style: "margin:0" }, texto(d.motivo_ia)) : null,
+      h("div", { class: `aviso ${reprovar ? "aviso-atencao" : "aviso-info"}` }, texto(d.efeito)),
+      h("button", { type: "button", class: "link", style: "align-self:flex-start", onclick: () => void abrir("dossie_lead", { id: leadId }) }, "Ver ficha completa"),
+    ],
+    campos: reprovar ? [h("div", { class: "campo" }, h("label", { for: "prep-motivo" }, "Motivo da reprovação"), motivo)] : [],
+    botao: {
+      rotulo: reprovar ? "Confirmar reprovação" : decisao === "aprovar" ? "Confirmar aprovação" : "Confirmar sem mensagem",
+      concluido: reprovar ? "Reprovado ✓" : "Aprovado ✓",
+      classe: reprovar ? "perigo-cheio" : "primario",
+      executar: (idem) =>
+        reprovar
+          ? executarAcao("acao_reprovar_lead", { lead_id: leadId, motivo: motivo.value.trim() || undefined }, idem)
+          : executarAcao("acao_aprovar_lead", { lead_id: leadId, sem_mensagem_automatica: decisao === "aprovar_sem_mensagem" }, idem),
+      contar: (r) => `confirmou ${citar(verbo.toLowerCase())} para o lead ${citar(atleta)}. Resultado do Engine: ${citar(r.mensagem)}`,
+    },
+  });
+}
+
+function telaPrepararEtapa(d: Dados, v: Visao): HTMLElement {
+  const dealId = String(d.deal_id ?? "");
+  const atleta = texto(d.atleta);
+  const etapas = lista<Etapa>(d.etapas);
+  const nomeDe = (etapa: string) => etapas.find((e) => e.etapa === etapa)?.nome ?? etapa.replace(/_/g, " ");
+  const opcoes = etapas.some((e) => e.etapa === d.nova_etapa) ? etapas : [...etapas, { etapa: String(d.nova_etapa), nome: texto(d.nome_nova_etapa) }];
+  const sel = h("select", { id: "prep-etapa" }, ...opcoes.map((e) => h("option", { value: e.etapa, selected: e.etapa === d.nova_etapa }, e.nome)));
+  const motivo = h("textarea", { id: "prep-motivo", rows: "2", maxlength: "500", style: "min-height:4rem", value: typeof d.motivo === "string" ? d.motivo : "" });
+  // Sem pré-seleção: motivo da perda alimenta o relatório, a pessoa escolhe.
+  const motivoPerda = h("select", { id: "prep-perda" },
+    h("option", { value: "", selected: !d.motivo_perda }, "Escolha o motivo…"),
+    ...lista<Dados>(d.motivos_perda).map((m) => h("option", { value: texto(m.valor), selected: m.valor === d.motivo_perda }, texto(m.nome))));
+  const detalhe = h("input", { id: "prep-detalhe", maxlength: "500", placeholder: "O que aconteceu?", value: typeof d.detalhe_perda === "string" ? d.detalhe_perda : "" });
+  const blocoPerda = h("div", { class: "form" },
+    h("div", { class: "campo" }, h("label", { for: "prep-perda" }, "Motivo da perda"), motivoPerda),
+    h("div", { class: "campo" }, h("label", { for: "prep-detalhe" }, "Detalhe da perda"), detalhe));
+  const para = chip(texto(d.nome_nova_etapa), "chip-info") as HTMLElement;
+  const volta = chip("Volta de etapa", "chip-alerta") as HTMLElement;
+  const porEtapa = obj(d.retrocesso_por_etapa);
+  const retrocesso = () => porEtapa[sel.value] === true || (d.retrocesso === true && sel.value === d.nova_etapa);
+  const pintar = () => {
+    blocoPerda.hidden = sel.value !== "perdido";
+    para.textContent = nomeDe(sel.value);
+    volta.hidden = !retrocesso();
+    motivo.placeholder = retrocesso() ? "Obrigatório ao voltar etapa" : "Opcional";
+  };
+  sel.addEventListener("change", pintar);
+  pintar();
+  return quadroPreparado(v, d, {
+    descrever: () => `${atleta}: ${texto(d.nome_etapa_atual)} → ${nomeDe(sel.value)}`,
+    resumo: [
+      h("div", { class: "item-titulo" }, atleta),
+      h("div", { class: "chips" }, chip(texto(d.nome_etapa_atual)), h("span", { "aria-hidden": "true" }, "→"), h("span", { class: "sr" }, "para"), para, volta),
+    ],
+    campos: [
+      h("div", { class: "campo" }, h("label", { for: "prep-etapa" }, "Nova etapa"), sel),
+      h("div", { class: "campo" }, h("label", { for: "prep-motivo" }, "Motivo"), motivo),
+      blocoPerda,
+    ],
+    botao: {
+      rotulo: "Confirmar mudança de etapa",
+      concluido: "Etapa alterada ✓",
+      classe: "primario",
+      validar: () =>
+        sel.value === d.etapa_atual ? "O deal já está nessa etapa."
+        : retrocesso() && !motivo.value.trim() ? "Voltar etapa pede um motivo."
+        : sel.value === "perdido" && !motivoPerda.value ? "Escolha o motivo da perda."
+        : sel.value === "perdido" && detalhe.value.trim().length < 3 ? "Descreva o motivo da perda."
+        : null,
+      executar: (idem) =>
+        executarAcao("acao_mover_deal", {
+          deal_id: dealId,
+          nova_etapa: sel.value,
+          motivo: motivo.value.trim() || undefined,
+          motivo_perda: sel.value === "perdido" ? motivoPerda.value : undefined,
+          detalhe_perda: sel.value === "perdido" ? detalhe.value.trim() : undefined,
+          // O "de → para" que a pessoa viu: se o deal andou nesse meio-tempo, o servidor recusa.
+          etapa_esperada: typeof d.etapa_atual === "string" ? d.etapa_atual : undefined,
+        }, idem),
+      contar: () => `confirmou a mudança de etapa: ${citar(atleta)} foi para ${citar(nomeDe(sel.value))}.`,
+    },
+  });
+}
+
+/** ISO → valor do <input type="datetime-local"> no fuso de quem está vendo. */
+function paraDataLocal(iso: unknown): string {
+  const t = typeof iso === "string" ? Date.parse(iso) : Number.NaN;
+  if (!Number.isFinite(t)) return "";
+  const d = new Date(t);
+  return new Date(t - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+function telaPrepararTarefa(d: Dados, v: Visao): HTMLElement {
+  const dealId = typeof d.deal_id === "string" ? d.deal_id : null;
+  const titulo = h("input", { id: "prep-titulo", maxlength: "200", value: typeof d.titulo === "string" ? d.titulo : "" });
+  const prazo = h("input", { id: "prep-prazo", type: "datetime-local", value: paraDataLocal(d.prazo) });
+  const prioridade = h("select", { id: "prep-prioridade" },
+    ...["critica", "alta", "media", "baixa"].map((p) => h("option", { value: p, selected: p === d.prioridade }, rotulo(p))));
+  const descricao = h("textarea", { id: "prep-descricao", rows: "2", maxlength: "2000", placeholder: "Opcional", style: "min-height:4rem", value: typeof d.descricao === "string" ? d.descricao : "" });
+  const vinculo = d.atleta ? `Ligada a ${texto(d.atleta)}${d.sem_deal === true ? " (ainda sem deal no pipeline: a tarefa fica sem vínculo)" : ""}` : "Sem vínculo com lead";
+  const prazoIso = () => {
+    const t = Date.parse(prazo.value);
+    return Number.isFinite(t) ? new Date(t).toISOString() : null;
+  };
+  return quadroPreparado(v, d, {
+    descrever: () => `Tarefa "${titulo.value.trim()}" · prazo ${dataHora(prazoIso())} · prioridade ${rotulo(prioridade.value)}`,
+    resumo: [
+      h("div", { class: "item-titulo" }, "Nova tarefa para você"),
+      h("div", { class: "item-sub" }, vinculo),
+    ],
+    campos: [
+      h("div", { class: "campo" }, h("label", { for: "prep-titulo" }, "Tarefa"), titulo),
+      h("div", { class: "duas-colunas" },
+        h("div", { class: "campo" }, h("label", { for: "prep-prazo" }, "Prazo"), prazo),
+        h("div", { class: "campo" }, h("label", { for: "prep-prioridade" }, "Prioridade"), prioridade)),
+      h("div", { class: "campo" }, h("label", { for: "prep-descricao" }, "Descrição"), descricao),
+    ],
+    botao: {
+      rotulo: "Confirmar tarefa",
+      concluido: "Tarefa criada ✓",
+      classe: "primario",
+      validar: () => (titulo.value.trim().length < 3 ? "Dê um título à tarefa." : !prazoIso() ? "Informe o prazo." : null),
+      executar: (idem) =>
+        executarAcao("acao_criar_tarefa", {
+          titulo: titulo.value.trim(),
+          prazo: prazoIso(),
+          prioridade: prioridade.value,
+          descricao: descricao.value.trim() || undefined,
+          deal_id: dealId ?? undefined,
+        }, idem),
+      contar: () => `confirmou e criou a tarefa ${citar(titulo.value.trim())}.`,
+    },
+  });
+}
+
+const TELAS: Record<string, (d: Dados, v: Visao) => HTMLElement> = {
   buscar_leads: telaBusca,
   dossie_lead: telaLead,
   fila_aprovacao: telaFila,
@@ -840,6 +1190,9 @@ const TELAS: Record<string, (d: Dados) => HTMLElement> = {
   marketing_cac: telaCac,
   saude_sistema: telaSaude,
   compor_mensagem: telaCompositor,
+  preparar_decisao_lead: telaPrepararDecisao,
+  preparar_mudanca_etapa: telaPrepararEtapa,
+  preparar_tarefa: telaPrepararTarefa,
 };
 
 // ─── Desenho ────────────────────────────────────────────────────────────
@@ -849,7 +1202,14 @@ function corpoDa(visao: Visao): HTMLElement {
   const dados = dadosDe(visao.resultado);
   const tela = TELAS[visao.ferramenta];
   if (!dados || !tela) return h("pre", { class: "texto-longo" }, textoDe(visao.resultado));
-  return tela(dados);
+  if (!QUADROS.has(visao.ferramenta)) return tela(dados, visao);
+  // Quadro: o mesmo DOM volta a cada redesenho (sessão chegando, voltar da ficha) —
+  // nada de um 2º "Confirmar" vivo enquanto o 1º clique ainda executa.
+  const vivo = quadrosVivos.get(visao);
+  if (vivo) return vivo;
+  const el = tela(dados, visao);
+  if (!visao.concluido) quadrosVivos.set(visao, el);
+  return el;
 }
 
 function desenhar(): void {

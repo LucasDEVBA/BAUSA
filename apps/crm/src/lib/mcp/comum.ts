@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { mergeDealStageConfig, parseEtapasDealConfig, parseEtapasDealRegras } from "@/lib/etapas-deal";
 
@@ -37,6 +37,17 @@ export const falha = (mensagem: string): ResultadoFerramenta => ({
 
 export const MS_DIA = 86_400_000;
 
+/** Motivos de perda do Engine (mesmos do modal do pipeline). */
+export const MOTIVOS_PERDA = [
+  { valor: "financeiro", nome: "Financeiro" },
+  { valor: "timing", nome: "Timing inadequado" },
+  { valor: "desistencia_familia", nome: "Desistência da família" },
+  { valor: "atleta_nao_qualificado", nome: "Atleta não qualificado" },
+  { valor: "concorrencia", nome: "Concorrência" },
+  { valor: "outro", nome: "Outro" },
+] as const;
+export const VALORES_MOTIVO_PERDA = MOTIVOS_PERDA.map((m) => m.valor) as [string, ...string[]];
+
 /** Roda a ferramenta com log estruturado (sem argumentos: podem conter nome/e-mail). */
 export async function executar(
   ctx: ContextoServidor,
@@ -67,6 +78,21 @@ export async function executar(
     });
     return falha("Erro inesperado ao consultar o Engine. Tente de novo.");
   }
+}
+
+/**
+ * Chave de idempotência de UM quadro (preparar_* / compor_mensagem). Fica no
+ * resultado da ferramenta, então sobrevive a redesenho e a conversa reaberta:
+ * clicar de novo no mesmo quadro responde "já feito" em vez de repetir a ação.
+ */
+export const novaChaveQuadro = (): string => randomUUID();
+
+/** Etapa atual de um deal (token do usuário, RLS). null = não encontrado. */
+export async function etapaAtualDoDeal(ctx: ContextoMcp, dealId: string): Promise<string | null> {
+  const { data, error } = await ctx.supabase.from("deals").select("etapa").eq("id", dealId).is("deleted_at", null).maybeSingle();
+  if (error) throw new Error(`etapa do deal: ${error.message}`);
+  const linha = data as { etapa?: unknown } | null;
+  return typeof linha?.etapa === "string" ? linha.etapa : null;
 }
 
 /** sha256 em hex (hash de conteúdo/URL — nunca de segredo). */

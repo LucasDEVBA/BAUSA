@@ -13,6 +13,7 @@ import {
   falha,
   mascararContato,
   MS_DIA,
+  novaChaveQuadro,
   ok,
   type ContextoServidor,
 } from "./comum";
@@ -342,8 +343,9 @@ function registrarCompositor(server: McpServer, ctx: ContextoServidor): void {
     {
       title: "Rascunho de mensagem",
       description:
-        "Abre o compositor do Engine com um RASCUNHO para a família de UM lead (WhatsApp ou e-mail). NÃO envia nada: " +
-        "a pessoa revisa, edita e clica Enviar na tela. Escreva em português, tom da assessoria, sem prometer bolsa. " +
+        "Quando a pessoa pede para mandar mensagem à família de UM lead (WhatsApp ou e-mail): abre na conversa o " +
+        "compositor com o seu RASCUNHO. NÃO envia nada: a pessoa revisa, edita e clica Enviar. Nunca diga que a mensagem " +
+        "foi enviada antes disso. Escreva em português, tom da assessoria, sem prometer bolsa. " +
         `Para chamar para reunião, use o link ${LINK_AGENDAMENTO}.`,
       inputSchema: {
         lead_id: z.uuid().describe("id do cadastro (form_submissions.id)"),
@@ -376,6 +378,9 @@ function registrarCompositor(server: McpServer, ctx: ContextoServidor): void {
           rascunho: { mensagem, assunto: assunto ?? null },
           link_agendamento: LINK_AGENDAMENTO,
           enviado: false,
+          // A tela trava o "Enviar" de rascunho antigo (conversa reaberta depois).
+          preparado_em: new Date().toISOString(),
+          chave_quadro: novaChaveQuadro(),
           observacao: "Nada foi enviado. O envio só acontece quando a pessoa clica Enviar na tela.",
         });
       }),

@@ -98,14 +98,15 @@ function adminFalso(redirectUris: string[], recentes: LinhaAcao[] = [], ativas: 
   return { admin, linhas, updates, inserts };
 }
 
-async function conectar(redirectUris: string[], recentes: LinhaAcao[] = [], ativas: ChaveAtivas = {}) {
+async function conectar(redirectUris: string[], recentes: LinhaAcao[] = [], ativas: ChaveAtivas = {}, etapaDoDeal?: string) {
   const fake = adminFalso(redirectUris, recentes, ativas);
   m.admin = fake.admin;
   const supabase = {
-    from: () => {
+    from: (tabela: string) => {
       const b: Record<string, unknown> = {};
       for (const k of ["select", "eq", "in", "is", "order", "limit", "maybeSingle"]) b[k] = () => b;
-      b.then = (ok: (r: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok);
+      const data = tabela === "deals" ? (etapaDoDeal ? { etapa: etapaDoDeal } : null) : [];
+      b.then = (ok: (r: unknown) => unknown) => Promise.resolve({ data, error: null }).then(ok);
       return b;
     },
   };
@@ -288,6 +289,42 @@ describe("ações das telas do Engine no Claude", () => {
     expect(textoDe(r)).toContain("Lead já decidido.");
     expect(m.aprovarLead).toHaveBeenCalledWith(LEAD, { semMensagemAutomatica: true });
     expect(linhas[0]).toMatchObject({ acao: "aprovar_lead_sem_mensagem", status: "erro", erro: "Lead já decidido." });
+  });
+
+  it("should refuse a card's move when the deal changed stage since it was prepared", async () => {
+    const { client, linhas } = await conectar(CLAUDE_AI, [], {}, "contrato_assinado");
+    const r = await client.callTool({
+      name: "acao_mover_deal",
+      arguments: { token: emitirTokenTela("u1", "c1"), idempotencia: uuid(), deal_id: LEAD, nova_etapa: "reuniao_marcada", motivo: "remarcou", etapa_esperada: "proposta_enviada" },
+    });
+    expect(erro(r)).toBe(true);
+    expect(textoDe(r)).toContain("mudou de etapa");
+    expect(m.moverDeal).not.toHaveBeenCalled();
+    expect(linhas[0]).toMatchObject({ acao: "mover_deal", status: "erro" });
+  });
+
+  it("should move the deal when it is still in the stage the card showed", async () => {
+    m.moverDeal.mockResolvedValue({ success: true, novaEtapa: "proposta_enviada" });
+    const { client } = await conectar(CLAUDE_AI, [], {}, "reuniao_marcada");
+    const r = await client.callTool({
+      name: "acao_mover_deal",
+      arguments: { token: emitirTokenTela("u1", "c1"), idempotencia: uuid(), deal_id: LEAD, nova_etapa: "proposta_enviada", etapa_esperada: "reuniao_marcada" },
+    });
+    expect(erro(r)).toBe(false);
+    expect(m.moverDeal).toHaveBeenCalledWith(LEAD, "proposta_enviada", undefined, undefined);
+  });
+
+  it("should answer 'already done' when a reopened card is confirmed again with its key", async () => {
+    const { client } = await conectar(CLAUDE_AI);
+    const chave = uuid();
+    const tarefa = { token: emitirTokenTela("u1", "c1"), idempotencia: chave, titulo: "Ligar para a família", prazo: "2026-12-18T12:00:00.000Z" };
+    await client.callTool({ name: "acao_criar_tarefa", arguments: tarefa });
+    const reaberto = await client.callTool({ name: "acao_criar_tarefa", arguments: { ...tarefa, token: emitirTokenTela("u1", "c1") } });
+    expect(JSON.parse(textoDe(reaberto))).toMatchObject({ repetida: true });
+    const editado = await client.callTool({ name: "acao_criar_tarefa", arguments: { ...tarefa, titulo: "Outro título" } });
+    expect(erro(editado)).toBe(true);
+    expect(textoDe(editado)).toContain("nada foi feito de novo");
+    expect(m.criarTarefa).toHaveBeenCalledTimes(1);
   });
 
   it("should require a loss detail before moving a deal to lost", async () => {

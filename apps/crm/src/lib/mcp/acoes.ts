@@ -11,7 +11,18 @@ import { isDealStage, orderedDealStages } from "@/lib/etapas-deal";
 import { labelEtapa } from "@/lib/move-deal-result";
 import { createAdminClient, hasServiceKey } from "@/lib/supabase-admin";
 
-import { carregarConfigEtapas, executar, falha, ok, sha256Hex, type ContextoServidor, type ResultadoFerramenta } from "./comum";
+import {
+  carregarConfigEtapas,
+  etapaAtualDoDeal,
+  executar,
+  falha,
+  MOTIVOS_PERDA,
+  ok,
+  sha256Hex,
+  VALORES_MOTIVO_PERDA,
+  type ContextoServidor,
+  type ResultadoFerramenta,
+} from "./comum";
 import { LINK_AGENDAMENTO } from "./leituras-operacao";
 import { clienteDesenhaTelas } from "./redirect-consentimento";
 import { executarComoUsuario, SessaoDelegadaErro } from "./sessao-delegada";
@@ -69,15 +80,6 @@ const DETALHE_PERDA_MIN = 3;
 const TITULO_TAREFA_MAX = 200;
 const DESCRICAO_TAREFA_MAX = 2000;
 
-export const MOTIVOS_PERDA = [
-  { valor: "financeiro", nome: "Financeiro" },
-  { valor: "timing", nome: "Timing inadequado" },
-  { valor: "desistencia_familia", nome: "Desistência da família" },
-  { valor: "atleta_nao_qualificado", nome: "Atleta não qualificado" },
-  { valor: "concorrencia", nome: "Concorrência" },
-  { valor: "outro", nome: "Outro" },
-] as const;
-const VALORES_MOTIVO_PERDA = MOTIVOS_PERDA.map((m) => m.valor) as [string, ...string[]];
 
 type ResultadoAcao = { ok: true; mensagem: string; dados?: Record<string, unknown> } | { ok: false; mensagem: string };
 
@@ -177,7 +179,7 @@ async function respostaRepetida(admin: SupabaseClient, ctx: ContextoServidor, pe
   if (error || !data) return falha("Não foi possível conferir uma tentativa anterior desta ação.");
   // O hash cobre ação + conteúdo: mesma chave com outro conteúdo = outra ação.
   if (data.payload_hash !== hash) {
-    return falha("Esta confirmação já foi usada para outra ação. Clique de novo.");
+    return falha("Este quadro já foi usado para outra ação — nada foi feito de novo. Para outra ação, peça ao Claude um quadro novo.");
   }
   if (data.status === "ok") return ok({ ok: true, repetida: true, mensagem: "Esta ação já tinha sido feita." });
   if (data.status === "executando") return falha("Esta ação ainda está em andamento. Aguarde alguns segundos.");
@@ -411,11 +413,12 @@ function registrarMoverDeal(server: McpServer, ctx: ContextoServidor): void {
         motivo: z.string().trim().max(MOTIVO_MAX).optional().describe("Obrigatório ao voltar etapa"),
         motivo_perda: z.enum(VALORES_MOTIVO_PERDA).optional(),
         detalhe_perda: z.string().trim().max(MOTIVO_MAX).optional(),
+        etapa_esperada: z.string().trim().max(60).optional().describe("Etapa que o quadro mostrou como atual"),
       },
       annotations: ANOTACAO_ACAO_SENSIVEL,
       _meta: META_SO_TELA,
     },
-    ({ token, idempotencia, deal_id, nova_etapa, motivo, motivo_perda, detalhe_perda }) =>
+    ({ token, idempotencia, deal_id, nova_etapa, motivo, motivo_perda, detalhe_perda, etapa_esperada }) =>
       executarAcao(
         ctx,
         {
@@ -423,10 +426,25 @@ function registrarMoverDeal(server: McpServer, ctx: ContextoServidor): void {
           alvoId: deal_id,
           idempotencia,
           token,
-          conteudo: { deal_id, nova_etapa, motivo: motivo ?? null, motivo_perda: motivo_perda ?? null, detalhe_perda: detalhe_perda ?? null },
+          conteudo: {
+            deal_id,
+            nova_etapa,
+            motivo: motivo ?? null,
+            motivo_perda: motivo_perda ?? null,
+            detalhe_perda: detalhe_perda ?? null,
+            etapa_esperada: etapa_esperada ?? null,
+          },
         },
         async () => {
           if (!isDealStage(nova_etapa)) return { ok: false, mensagem: "Etapa desconhecida." };
+          // Quadro preparado minutos antes: se o deal andou (CF de reunião, outra aba),
+          // a pessoa confirmou um "de → para" que não existe mais.
+          if (etapa_esperada) {
+            const agora = await etapaAtualDoDeal(ctx, deal_id);
+            if (agora !== etapa_esperada) {
+              return { ok: false, mensagem: "O deal mudou de etapa desde que o quadro foi preparado. Peça ao Claude para preparar de novo." };
+            }
+          }
           const perda =
             nova_etapa === "perdido" && motivo_perda
               ? { motivo_perda, detalhe_perda: detalhe_perda ?? "", pode_reativar: false }

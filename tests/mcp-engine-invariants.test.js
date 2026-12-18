@@ -10,6 +10,9 @@
 //   1b. Ações (aprovar, reprovar, mover, tarefa, enviar) são SÓ-DA-TELA
 //      (o modelo não as vê), exigem token da tela + cliente claude.ai/.com +
 //      registro idempotente em mcp_acoes, e rodam a server action de sempre.
+//   1c. Pelo chat o Claude só PREPARA (preparar_*): quadro de confirmação,
+//      leitura pura; a ação sai só do clique, pelas ferramentas da tela.
+//      Quadro: 1 clique, validade de 30 min (fechada), chave estável.
 //   2. Auth: Bearer obrigatório, token de OAuth (client_id), papel CEO/CTO
 //      ativo, 401 com resource_metadata (o Claude segue esse link).
 //   3. Consentimento: aprovar exige CEO/CTO E destino oficial do Claude (com
@@ -35,7 +38,7 @@ const rota = crm('src', 'app', 'api', 'mcp', 'route.ts');
 const acao = crm('src', 'lib', 'actions', 'oauth-consentimento.ts');
 const consent = crm('src', 'app', '(auth)', 'oauth', 'consent', 'page.tsx');
 const mcp = (arquivo) => crm('src', 'lib', 'mcp', arquivo);
-const LEITURAS = ['ferramentas.ts', 'leituras-operacao.ts', 'leituras-gestao.ts'];
+const LEITURAS = ['ferramentas.ts', 'leituras-operacao.ts', 'leituras-gestao.ts', 'preparos.ts'];
 const acoes = mcp('acoes.ts');
 
 /** Trechos entre um `registerAppTool(` e o próximo (um por ferramenta). */
@@ -77,7 +80,7 @@ test('1: leituras do conector são SÓ leitura e abrem a tela do Engine', () => 
       assert.match(bloco, /_meta: META_TELA,/, `${nome}: leitura sem a tela (ou marcada só-da-tela)`);
     }
   }
-  assert.equal(total, 14, 'ferramenta de leitura nova? revise este guard e o texto do consentimento');
+  assert.equal(total, 17, 'ferramenta de leitura nova? revise este guard e o texto do consentimento');
 });
 
 test('1b: ações só pela tela, com clique humano, token, cliente claude.ai e idempotência', () => {
@@ -122,6 +125,45 @@ test('1b: ações só pela tela, com clique humano, token, cliente claude.ai e i
   assert.match(token, /export const VALIDADE_TOKEN_TELA_MS = 30 \* 60_000;/);
   assert.match(token, /timingSafeEqual\(esperada, recebida\)/);
   assert.match(token, /if \(carga\.u !== usuarioId \|\| carga\.c !== clientId\) return/, 'token de outra pessoa/conexão aceito');
+});
+
+test('1c: pelo chat o Claude só PREPARA — o quadro não executa sem o clique', () => {
+  const prep = mcp('preparos.ts');
+  for (const proibido of ['@/lib/actions/', 'supabase-admin', 'sessao-delegada', 'token-tela', 'executarAcao', 'from "./acoes"']) {
+    assert.ok(!prep.includes(proibido), `preparos.ts não pode usar ${proibido} (preparar ≠ executar)`);
+  }
+  const blocos = blocosFerramenta(prep);
+  assert.equal(blocos.length, 3, 'preparo novo? revise este guard e o texto do consentimento');
+  for (const bloco of blocos) {
+    const nome = (bloco.match(/^\s*server,\s*"(\w+)"/) ?? [])[1];
+    assert.match(bloco, /\$\{NAO_EXECUTA\}/, `${nome}: descrição não avisa o modelo de que nada acontece sem o clique`);
+    assert.match(bloco, /confirmado: false,/, `${nome}: resultado sem confirmado:false`);
+  }
+  assert.match(ferramentas, /Você não executa ações: você as PREPARA\./, 'instruções do servidor perderam a regra do preparo');
+  // A tela só chama ação pelo executarAcao (token da sessão + chave de idempotência do clique).
+  const tela = crm('mcp-tela', 'tela.ts');
+  assert.ok(!/chamar\("acao_/.test(tela), 'tela chama ação sem passar por executarAcao');
+  assert.ok(!/callServerTool\(\{ name: "acao_/.test(tela), 'tela chama ação direto na ponte');
+  // Quadro velho (conversa reaberta) não reexibe um Confirmar vivo — e falha FECHADA sem data.
+  assert.match(tela, /const VALIDADE_QUADRO_MS = 30 \* 60_000;/);
+  const quadro = corpoFuncao(tela, 'function quadroPreparado(');
+  assert.match(quadro, /if \(quadroExpirado\(d\)\)/, 'quadro preparado sem validade');
+  assert.match(corpoFuncao(tela, 'function quadroExpirado('), /return !Number\.isFinite\(em\) \|\|/, 'quadro sem preparado_em conta como válido');
+  assert.match(quadro, /validar: \(\) => \(quadroExpirado\(d\) \?/, 'validade não é conferida no clique');
+  // 1 clique SÓ no quadro (o compositor passa por ele): nenhuma tela de consulta perde o "tem certeza?".
+  assert.equal((tela.match(/umClique: true/g) ?? []).length, 1, 'umClique fora do quadroPreparado');
+  assert.match(quadro, /umClique: true,/);
+  assert.match(corpoFuncao(tela, 'function telaCompositor('), /return quadroPreparado\(v, d, \{/, 'compositor fora do quadro (sem validade/chave)');
+  // Chave do quadro vem do servidor e sobrevive a conversa reaberta: o mesmo quadro não executa 2x.
+  assert.match(quadro, /chave: \(\) => chaveDoQuadro\(d, v\),/);
+  assert.match(quadro, /if \(!r\.mesmaChave\) v\.tentativa/, 'falha de rede trocaria a chave (2ª execução possível)');
+  assert.match(tela, /const EM_ANDAMENTO = \/ainda está em andamento\/i;/);
+  assert.match(acoes, /Esta ação ainda está em andamento\./, 'texto do servidor mudou: a tela trocaria a chave no meio da execução');
+  for (const arquivo of ['preparos.ts', 'leituras-operacao.ts']) {
+    assert.match(mcp(arquivo), /chave_quadro: novaChaveQuadro\(\),/, `${arquivo}: quadro sem chave própria`);
+  }
+  // Redesenho reaproveita o DOM do quadro: nada de 2º Confirmar vivo durante a execução.
+  assert.match(corpoFuncao(tela, 'function corpoDa('), /const vivo = quadrosVivos\.get\(visao\);/);
 });
 
 test('2: auth exige Bearer OAuth (client_id), emissor do projeto e papel CEO/CTO ativo', () => {

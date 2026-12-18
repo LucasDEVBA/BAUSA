@@ -26,7 +26,7 @@ const PODERA = [
   "Ler leads, dossiês, fila de aprovação, pipeline e funil",
   "Ler conversas de WhatsApp, agenda de reuniões e tarefas",
   "Ler cobrança, CAC e a saúde do sistema",
-  "Preparar rascunhos de WhatsApp e e-mail, sem enviar",
+  "Preparar, a partir do que você pede no chat, rascunhos e ações — sem executar",
 ];
 
 const PODERA_COM_CLIQUE = [
@@ -172,7 +172,8 @@ export default async function OAuthConsentPage({
               ))}
             </ul>
             <p className="mt-3 text-xs text-muted-foreground">
-              O Claude não executa nenhuma dessas ações sozinho: cada uma é um botão na tela, com confirmação.
+              O Claude não executa nenhuma dessas ações sozinho: ele prepara um quadro na conversa e a ação só acontece
+              quando você clica Confirmar.
             </p>
           </>
         ) : (
