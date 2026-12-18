@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // HTML da tela do conector do Claude (gerado: scripts/gerar-tela-mcp.mjs).
+    "src/lib/mcp/tela-html.generated.ts",
   ]),
 ]);
 

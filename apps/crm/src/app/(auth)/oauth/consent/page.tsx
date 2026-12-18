@@ -6,7 +6,7 @@ import { BotoesConsentimento } from "@/components/auth/BotoesConsentimento";
 import { buttonVariants } from "@/components/ui/Button";
 import { decidirAutorizacaoOAuth } from "@/lib/actions/oauth-consentimento";
 import { getUserProfile } from "@/lib/auth";
-import { redirectPermitidoParaConsentimento } from "@/lib/mcp/redirect-consentimento";
+import { clienteDesenhaTelas, redirectPermitidoParaConsentimento } from "@/lib/mcp/redirect-consentimento";
 import { isCeoLevel } from "@/lib/papel";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { cn } from "@/lib/utils";
@@ -23,9 +23,16 @@ const MENSAGEM_ERRO: Record<string, string> = {
 };
 
 const PODERA = [
-  "Buscar leads e abrir o dossiê de cada um",
-  "Ver o resumo do pipeline e a taxa de conversão",
-  "Ver o funil por período e a fila de aprovação",
+  "Ler leads, dossiês, fila de aprovação, pipeline e funil",
+  "Ler conversas de WhatsApp, agenda de reuniões e tarefas",
+  "Ler cobrança, CAC e a saúde do sistema",
+  "Preparar rascunhos de WhatsApp e e-mail, sem enviar",
+];
+
+const PODERA_COM_CLIQUE = [
+  "Aprovar ou reprovar leads e mudar a etapa de um deal",
+  "Criar tarefas para você",
+  "Enviar o WhatsApp ou e-mail que você revisou",
 ];
 
 function Aviso({ texto }: { texto: string }) {
@@ -122,6 +129,8 @@ export default async function OAuthConsentPage({
 
   const pedido = detalhes.data;
   const destinoOficial = redirectPermitidoParaConsentimento(pedido.redirect_uri);
+  // Informativo: quem barra de fato é o conector, a cada clique (acoes.ts).
+  const comTelas = clienteDesenhaTelas([pedido.redirect_uri]);
   const podeAprovar = nivelCeo && destinoOficial;
 
   return (
@@ -140,7 +149,7 @@ export default async function OAuthConsentPage({
       </p>
 
       <div className="mt-5 rounded-lg border border-border/70 bg-background px-4 py-3">
-        <p className="text-xs font-medium text-muted-foreground">Com esta conexão o Claude poderá, só para leitura:</p>
+        <p className="text-xs font-medium text-muted-foreground">Com esta conexão o Claude poderá:</p>
         <ul className="mt-2 space-y-1.5">
           {PODERA.map((item) => (
             <li key={item} className="flex items-start gap-2 text-sm text-foreground">
@@ -149,9 +158,30 @@ export default async function OAuthConsentPage({
             </li>
           ))}
         </ul>
+        {comTelas ? (
+          <>
+            <p className="mt-3 text-xs font-medium text-muted-foreground">
+              Nas telas do Engine dentro do Claude, só quando VOCÊ clica e confirma:
+            </p>
+            <ul className="mt-2 space-y-1.5">
+              {PODERA_COM_CLIQUE.map((item) => (
+                <li key={item} className="flex items-start gap-2 text-sm text-foreground">
+                  <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0 text-sys-green" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-muted-foreground">
+              O Claude não executa nenhuma dessas ações sozinho: cada uma é um botão na tela, com confirmação.
+            </p>
+          </>
+        ) : (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Esta conexão é só de leitura: não aprova leads, não move deals e não envia mensagens.
+          </p>
+        )}
         <p className="mt-3 text-xs text-muted-foreground">
-          Ele não aprova leads, não move deals e não envia mensagens. Destino: {hostDe(pedido.redirect_uri)}. Os atletas
-          são menores de idade: use os dados só na operação interna.
+          Destino: {hostDe(pedido.redirect_uri)}. Os atletas são menores de idade: use os dados só na operação interna.
         </p>
       </div>
 
