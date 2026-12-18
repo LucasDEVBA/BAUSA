@@ -809,6 +809,21 @@ const SISTEMA_AUTOMACOES: SistemaCard[] = [
       "Planilha e credenciais são configuradas nas variáveis da função no GCP (SPREADSHEET_ID, SERVICE_ACCOUNT_*).",
     ],
   },
+  {
+    id: "conector_claude",
+    nome: "Conector do Claude (ações)",
+    descricao: "Botões das telas do Engine dentro do Claude: aprovar/reprovar, mover deal, criar tarefa e enviar WhatsApp/e-mail.",
+    fluxo: [
+      "Dentro do Claude (claude.ai e app), as telas do Engine mostram botões de ação. Cada ação exige o clique da pessoa e uma confirmação — o Claude sozinho não aciona nenhum botão.",
+      "Só CEO/CTO conectados pelo Claude web/app usam. Claude Code e outras conexões ficam só na leitura. Limites: 120 ações e 30 mensagens por hora, sem repetir a mesma mensagem ao mesmo lead em 2 minutos.",
+      "Desligado, as telas continuam mostrando os dados — só os botões ficam indisponíveis.",
+    ],
+    toggles: [{
+      chave: "conector_claude_acoes",
+      label: "Ações pelas telas do Claude",
+      avisoDesligar: "As telas do Claude continuam só com leitura; nenhuma aprovação, mudança de etapa, tarefa ou mensagem sai por lá.",
+    }],
+  },
 ];
 
 /** Grids da seção (apresentação H4): editáveis = as 4 com intervalo (cards

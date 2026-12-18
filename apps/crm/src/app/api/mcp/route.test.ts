@@ -8,6 +8,13 @@ vi.mock("@/lib/mcp/auth", async (original) => {
   return { ...real, autenticarMcp: autenticacao.autenticarMcp };
 });
 
+// O teste é do transporte HTTP: as server actions (e o `server-only` que elas
+// puxam) ficam fora; o fluxo das ações tem teste próprio (lib/mcp/acoes.test.ts).
+vi.mock("@/lib/actions/deals", () => ({ moverDeal: vi.fn() }));
+vi.mock("@/lib/actions/leads", () => ({ aprovarLead: vi.fn(), reprovarLead: vi.fn() }));
+vi.mock("@/lib/actions/mensagem-direta", () => ({ enviarMensagemDireta: vi.fn() }));
+vi.mock("@/lib/actions/automacoes", () => ({ criarTarefa: vi.fn() }));
+
 import { DELETE, GET, POST } from "./route";
 
 /** Supabase falso: qualquer encadeamento devolve o builder; `await` dá lista vazia. */
@@ -55,8 +62,10 @@ describe("POST /api/mcp (stateless)", () => {
 
     const lista = await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, versao);
     expect(lista.status).toBe(200);
-    const ferramentas = (await lista.json()) as { result: { tools: { name: string }[] } };
-    expect(ferramentas.result.tools).toHaveLength(5);
+    const ferramentas = (await lista.json()) as { result: { tools: { name: string; _meta?: { ui?: { visibility?: string[] } } }[] } };
+    const soDaTela = ferramentas.result.tools.filter((t) => t._meta?.ui?.visibility?.join() === "app");
+    expect(ferramentas.result.tools).toHaveLength(23); // 14 leituras + 3 preparos + 6 só-da-tela
+    expect(soDaTela).toHaveLength(6);
 
     const chamada = await post(
       { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "fila_aprovacao", arguments: {} } },

@@ -17,6 +17,24 @@ const DESTINOS_HTTPS = new Set(["https://claude.ai/api/mcp/auth_callback", "http
 const HOSTS_LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const CAMINHO_LOOPBACK = "/callback";
 
+/**
+ * O cliente OAuth é o Claude web/desktop (claude.ai/claude.com) — os únicos
+ * que desenham as telas do Engine E escondem do modelo as ferramentas só-da-
+ * tela (visibility ["app"]). Os botões de ação exigem isto: um cliente de
+ * loopback (Claude Code, scripts locais) listaria essas ferramentas ao modelo.
+ */
+export function clienteDesenhaTelas(redirectUris: readonly string[] | null | undefined): boolean {
+  if (!redirectUris || redirectUris.length === 0) return false;
+  return redirectUris.every((uri) => {
+    try {
+      const u = new URL(uri);
+      return u.protocol === "https:" && !u.search && !u.hash && DESTINOS_HTTPS.has(`${u.origin}${u.pathname}`);
+    } catch {
+      return false;
+    }
+  });
+}
+
 export function redirectPermitidoParaConsentimento(
   uri: string | null | undefined,
   opcoes: { comParametros?: boolean } = {},

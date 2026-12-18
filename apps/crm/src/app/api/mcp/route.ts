@@ -18,7 +18,7 @@ export async function POST(req: Request): Promise<Response> {
     const auth = await autenticarMcp(req, origem);
     if (!auth.ok) return auth.resposta;
 
-    const server = criarServidorMcp(auth.contexto);
+    const server = criarServidorMcp(auth.contexto, origem);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
