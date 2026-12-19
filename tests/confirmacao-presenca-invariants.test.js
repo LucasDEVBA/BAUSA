@@ -1033,3 +1033,16 @@ test('calendar-webhook: os trechos da confirmação só chamam funções definid
     }
   }
 });
+
+// A 1ª versão da migration usou `COMMENT ON ... IS 'a' || 'b'`: o Postgres só
+// aceita texto literal ali, o `db push` da UAT falhou (42601) e a migration
+// voltou inteira. Vale para TODAS as migrations (provado em Postgres 17 local).
+test('migrations: COMMENT ON nunca concatena texto (só literal)', () => {
+  const dir = path.join(RAIZ, 'supabase', 'migrations');
+  const concatena = /COMMENT\s+ON\s[^;]*?\bIS\s+E?'(?:[^']|'')*'\s*\|\|/i;
+  const culpadas = fs.readdirSync(dir)
+    .filter((nome) => nome.endsWith('.sql'))
+    .filter((nome) => concatena.test(fs.readFileSync(path.join(dir, nome), 'utf8')));
+  assert.deepEqual(culpadas, []);
+  assert.ok(concatena.test("COMMENT ON COLUMN t.c IS\n  'a '\n    || 'b';"), 'a regra reconhece o erro');
+});
