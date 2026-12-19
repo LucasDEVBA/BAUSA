@@ -116,7 +116,7 @@ export default function LinksContent() {
                   alt="Leandro Ribeiro"
                   fill
                   sizes="200px"
-                  className="object-cover object-[50%_20%] transition-transform duration-700 group-hover:scale-105"
+                  className="object-cover object-[50%_38%] transition-transform duration-700 group-hover:scale-105"
                 />
               </div>
               <div className="relative z-[1] flex w-[64%] flex-col justify-center gap-1.5 p-5">
