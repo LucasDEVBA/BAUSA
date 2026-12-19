@@ -95,12 +95,11 @@ BEGIN
           OR reuniao_confirmacao IN ('pendente', 'confirmada', 'remarcada', 'sem_resposta'));
     END IF;
 
+    -- COMMENT ON só aceita texto literal (concatenação com || é erro de sintaxe).
     COMMENT ON COLUMN public.deals.reuniao_confirmacao IS
-      'Confirmação de presença da reunião (fluxo-engine): pendente | confirmada | remarcada | sem_resposta. '
-        || 'Vale só para a reunião em reuniao_confirmacao_evento.';
+      'Confirmação de presença da reunião (fluxo-engine): pendente | confirmada | remarcada | sem_resposta. Vale só para a reunião em reuniao_confirmacao_evento.';
     COMMENT ON COLUMN public.deals.reuniao_confirmacao_evento IS
-      'Reunião a que o status de confirmação se refere: <google_calendar_event_id>@<início ISO>, '
-        || 'ou inicio:<início ISO> quando não há id.';
+      'Reunião a que o status de confirmação se refere: <google_calendar_event_id>@<início ISO>, ou inicio:<início ISO> quando não há id.';
   END IF;
 END
 $mig$;
