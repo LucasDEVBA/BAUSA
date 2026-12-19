@@ -601,13 +601,61 @@ const escalar = async (lead, motivo) => {
 };
 
 // ─── Chatbot de boas-vindas: quem o autônomo NÃO pode responder ──
-// (1) conversa aberta com o bot de boas-vindas; (2) o bot passou para a equipe
-// há menos de 7 dias ("uma pessoa vai continuar" — a IA não pode atropelar);
-// (3) a pessoa pediu SAIR ao bot (o M10 promete "não receberá mais mensagens
-// automáticas"). Opt-out de outros fluxos NÃO entra aqui — regra só deste bot.
-// O fluxo-engine grava o contato com o MESMO `phone` do espelho (vem do
-// zapi-inbox), então o casamento é exato.
+// SEMPRE fora (o que o bot já disse vale, ligado ou não): (a) o bot encerrou
+// com M6 (fora das opções) ou com o caminho de coach há menos de 7 dias, ou
+// passou para a equipe (conversas de antes de 18/12) — a IA não pode
+// contradizer o que acabou de ser dito; (b) a pessoa pediu SAIR ao bot (o M10
+// promete "não receberá mais mensagens automáticas"; se ela escrever de novo,
+// quem retoma é o bot).
+// FORA SÓ SE O BOT FOR RESPONDER: (c) conversa aberta com o bot; (d) conversa
+// que o bot ainda retoma (terminou sem decisão há menos de 30 dias) — uma
+// resposta tardia é DELE (M8/M6), dois bots = mensagem duplicada. Mas se o bot
+// está desligado (ou em teste e o número não é de teste), ou se a pessoa já é
+// lead (o bot nunca fala com lead), ele NÃO vai responder: calar o autônomo
+// aí deixaria a pessoa sem resposta nenhuma.
+// Opt-out de outros fluxos NÃO entra aqui — regra só deste bot. O fluxo-engine
+// grava o contato com o MESMO `phone` do espelho (vem do zapi-inbox), então o
+// casamento é exato.
 const JANELA_HANDOFF_BOAS_VINDAS_MS = 7 * 24 * 3600 * 1000;
+const JANELA_RETOMADA_BOAS_VINDAS_MS = 30 * 24 * 3600 * 1000;
+const STATUS_ABERTOS_BOAS_VINDAS = new Set(['ativa', 'aguardando_resposta']);
+const FINS_RETOMADA_BOAS_VINDAS = new Set(['sem_resposta_final', 'agora_nao', 'sem_resposta']);
+
+// As duas travas do bot (fluxos.ativo + configuracoes_sistema.chatbot_boas_vindas).
+// Erro de leitura propaga: quem chama trata como "não sei" = ninguém responde.
+const lerTravasBoasVindas = async () => {
+  const [linhas, cfgs] = await Promise.all([
+    sbGet('fluxos?gatilho=eq.boas_vindas&deleted_at=is.null&select=ativo&order=created_at.asc&limit=1'),
+    sbGet('configuracoes_sistema?chave=eq.chatbot_boas_vindas&select=valor&limit=1'),
+  ]);
+  let cfg = cfgs[0]?.valor ?? null;
+  if (typeof cfg === 'string') {
+    try {
+      cfg = JSON.parse(cfg);
+    } catch (e) {
+      log('WARN', 'boas_vindas_config_invalida', { error: e.message });
+      cfg = null;
+    }
+  }
+  const modo = ['teste', 'global'].includes(cfg?.modo) ? cfg.modo : 'desligado';
+  const testadores = Array.isArray(cfg?.testadores)
+    ? cfg.testadores.map((t) => tail(t, 8)).filter((t) => t.length === 8)
+    : [];
+  return { ativo: linhas[0]?.ativo === true, modo, testadores };
+};
+
+// No modo teste o bot só fala com os números da lista (comparação pelos 8
+// finais — mais larga que a do bot, o que só erra para o lado de calar).
+const boasVindasAtende = (travas, phone) =>
+  travas.ativo && (travas.modo === 'global' || (travas.modo === 'teste' && travas.testadores.includes(tail(phone, 8))));
+
+const ehLeadParaBoasVindas = async (phone) => {
+  const t = tail(phone, 8);
+  if (t.length < 8) return false;
+  const rows = await sbPost('rpc/chatbot_buscar_lead', { p_tail: t });
+  return Array.isArray(rows) && rows.length > 0;
+};
+
 const phonesNoChatbotBoasVindas = async (phones) => {
   if (phones.length === 0) return new Set();
   const lista = phones.map((p) => `"${p}"`).join(',');
@@ -618,17 +666,33 @@ const phonesNoChatbotBoasVindas = async (phones) => {
   const bloqueados = new Set();
   const porId = new Map(contatos.map((c) => [c.id, c.externo_id]));
   const desdeHandoff = encodeURIComponent(new Date(Date.now() - JANELA_HANDOFF_BOAS_VINDAS_MS).toISOString());
+  const desdeRetomada = encodeURIComponent(new Date(Date.now() - JANELA_RETOMADA_BOAS_VINDAS_MS).toISOString());
   const doBot = await sbGet(
     `fluxo_execucoes?contato_id=in.(${[...porId.keys()].join(',')})`
     + '&variaveis->>programa=eq.boas_vindas'
     + '&or=(status.in.(ativa,aguardando_resposta)'
     + `,and(status.eq.handoff,concluida_em.gte.${desdeHandoff})`
+    + `,and(variaveis->>motivo_fim.in.(coach,fora_das_opcoes),concluida_em.gte.${desdeHandoff})`
+    + `,and(variaveis->>motivo_fim.in.(sem_resposta_final,agora_nao,sem_resposta),concluida_em.gte.${desdeRetomada})`
     + ',variaveis->>motivo_fim.eq.sair,variaveis->>optout_em.not.is.null)'
-    + '&select=contato_id'
+    + '&select=contato_id,status,motivo_fim:variaveis->>motivo_fim,optout_em:variaveis->>optout_em'
   );
+  const seOBotResponder = new Set();
   for (const e of doBot) {
     const phone = porId.get(e.contato_id);
-    if (phone) bloqueados.add(phone);
+    if (!phone) continue;
+    const doBotAinda = !e.optout_em && e.motivo_fim !== 'sair'
+      && (STATUS_ABERTOS_BOAS_VINDAS.has(e.status) || FINS_RETOMADA_BOAS_VINDAS.has(e.motivo_fim));
+    if (doBotAinda) seOBotResponder.add(phone);
+    else bloqueados.add(phone);
+  }
+  const pendentes = [...seOBotResponder].filter((phone) => !bloqueados.has(phone));
+  if (pendentes.length === 0) return bloqueados;
+  const travas = await lerTravasBoasVindas();
+  for (const phone of pendentes) {
+    if (!boasVindasAtende(travas, phone)) continue; // bot desligado: o autônomo segue
+    if (await ehLeadParaBoasVindas(phone)) continue; // o bot nunca fala com lead
+    bloqueados.add(phone);
   }
   return bloqueados;
 };

@@ -508,6 +508,13 @@ const enviarWhatsappBot = async ({ telefone, nome, texto, card, opcoes }) => {
   return { enviado: true, formato: resultado?.formato || null };
 };
 
+// UAT e PRD gravam no MESMO banco (schema public acima): se o motor de UAT
+// também rodasse o bot, o tick dele mandaria lembretes do código em teste
+// para conversas reais. O deploy de UAT/DEV sempre grava SUPABASE_SCHEMA=uat/dev
+// (deploy-functions-uat.yml) — é por ela que o motor sabe que não é produção.
+const AMBIENTE_DE_TESTE = ['uat', 'dev'].includes(String(process.env.SUPABASE_SCHEMA || '').trim().toLowerCase());
+const BOT_NESTE_AMBIENTE = !AMBIENTE_DE_TESTE;
+
 let botBoasVindas = null;
 const chatbot = () => {
   if (!botBoasVindas) {
@@ -525,6 +532,7 @@ const chatbot = () => {
 
 /** Mensagem 1:1 do WhatsApp passa primeiro pelo bot. Erro no bot = segue o genérico. */
 const tentarChatbot = async (evento) => {
+  if (!BOT_NESTE_AMBIENTE) return { tratou: false };
   if (evento.canal !== 'whatsapp' || evento.ehGrupo === true) return { tratou: false };
   try {
     return await chatbot().processarMensagem({
@@ -772,6 +780,8 @@ const rodarTick = async () => {
   for (const execucao of pendentes) {
     // Lembretes/abandono do chatbot têm regra própria (e as travas dele).
     if (boasVindas.ehExecucaoDoBot(execucao)) {
+      // Fora de produção a conversa do bot não é tocada (nem pelo genérico).
+      if (!BOT_NESTE_AMBIENTE) continue;
       try {
         await chatbot().processarTick(execucao);
       } catch (e) {
