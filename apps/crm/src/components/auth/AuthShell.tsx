@@ -3,11 +3,19 @@ import { Star } from "lucide-react";
 
 const BAU_GRADIENT = "linear-gradient(150deg, var(--bau-burgundy) 0%, var(--bau-blue) 100%)";
 
+// "larga": telas que mostram listas longas (consentimento do conector do Claude).
+const LARGURA_CONTEUDO = { padrao: "max-w-sm", larga: "max-w-xl" } as const;
+
+interface AuthShellProps {
+  children: React.ReactNode;
+  largura?: keyof typeof LARGURA_CONTEUDO;
+}
+
 /**
  * Casca compartilhada das telas de autenticação (login, recuperar/redefinir senha):
  * painel de marca à esquerda (desktop) + painel de conteúdo à direita.
  */
-export function AuthShell({ children }: { children: React.ReactNode }) {
+export function AuthShell({ children, largura = "padrao" }: AuthShellProps) {
   return (
     <div className="flex min-h-screen w-full">
       {/* ============ Painel de marca (desktop) ============ */}
@@ -60,7 +68,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
 
       {/* ============ Painel de conteúdo ============ */}
       <main className="relative flex flex-1 items-center justify-center px-6 py-10">
-        <div className="w-full max-w-sm">
+        <div className={`w-full ${LARGURA_CONTEUDO[largura]}`}>
           {/* Marca compacta (mobile) */}
           <div
             className="mx-auto mb-8 flex w-fit items-center justify-center rounded-2xl px-6 py-4 shadow-lg lg:hidden"

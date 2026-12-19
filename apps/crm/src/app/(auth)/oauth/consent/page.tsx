@@ -1,12 +1,13 @@
 import { redirect } from "next/navigation";
-import { CheckCircle2, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ShieldAlert, ShieldCheck } from "lucide-react";
 
 import { AuthShell } from "@/components/auth/AuthShell";
 import { BotoesConsentimento } from "@/components/auth/BotoesConsentimento";
+import { CapacidadesConector } from "@/components/auth/CapacidadesConector";
 import { buttonVariants } from "@/components/ui/Button";
 import { decidirAutorizacaoOAuth } from "@/lib/actions/oauth-consentimento";
 import { getUserProfile } from "@/lib/auth";
-import { redirectPermitidoParaConsentimento } from "@/lib/mcp/redirect-consentimento";
+import { clienteDesenhaTelas, redirectPermitidoParaConsentimento } from "@/lib/mcp/redirect-consentimento";
 import { isCeoLevel } from "@/lib/papel";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { cn } from "@/lib/utils";
@@ -22,12 +23,6 @@ const MENSAGEM_ERRO: Record<string, string> = {
   falha: "Não foi possível concluir a conexão. Volte ao Claude e tente de novo.",
 };
 
-const PODERA = [
-  "Buscar leads e abrir o dossiê de cada um",
-  "Ver o resumo do pipeline e a taxa de conversão",
-  "Ver o funil por período e a fila de aprovação",
-];
-
 function Aviso({ texto }: { texto: string }) {
   return (
     <div role="alert" className="mt-4 rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2.5">
@@ -38,8 +33,8 @@ function Aviso({ texto }: { texto: string }) {
 
 function Cartao({ children }: { children: React.ReactNode }) {
   return (
-    <AuthShell>
-      <section className="rounded-2xl border border-border/70 bg-card/60 p-8">{children}</section>
+    <AuthShell largura="larga">
+      <section className="rounded-2xl border border-border/70 bg-card/60 p-6 sm:p-8">{children}</section>
     </AuthShell>
   );
 }
@@ -122,6 +117,8 @@ export default async function OAuthConsentPage({
 
   const pedido = detalhes.data;
   const destinoOficial = redirectPermitidoParaConsentimento(pedido.redirect_uri);
+  // Informativo: quem barra de fato é o conector, a cada clique (acoes.ts).
+  const comTelas = clienteDesenhaTelas([pedido.redirect_uri]);
   const podeAprovar = nivelCeo && destinoOficial;
 
   return (
@@ -139,27 +136,20 @@ export default async function OAuthConsentPage({
         sua conta ({pedido.user?.email}).
       </p>
 
-      <div className="mt-5 rounded-lg border border-border/70 bg-background px-4 py-3">
-        <p className="text-xs font-medium text-muted-foreground">Com esta conexão o Claude poderá, só para leitura:</p>
-        <ul className="mt-2 space-y-1.5">
-          {PODERA.map((item) => (
-            <li key={item} className="flex items-start gap-2 text-sm text-foreground">
-              <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0 text-sys-green" />
-              {item}
-            </li>
-          ))}
-        </ul>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Ele não aprova leads, não move deals e não envia mensagens. Destino: {hostDe(pedido.redirect_uri)}. Os atletas
-          são menores de idade: use os dados só na operação interna.
-        </p>
-      </div>
+      <CapacidadesConector comAcoes={comTelas} />
+      <p className="mt-3 text-xs text-muted-foreground">
+        Destino: {hostDe(pedido.redirect_uri)}. Os atletas são menores de idade: use os dados só na operação interna.
+      </p>
 
       {erro && MENSAGEM_ERRO[erro] && <Aviso texto={MENSAGEM_ERRO[erro]} />}
       {!nivelCeo && <Aviso texto={MENSAGEM_ERRO.papel} />}
       {nivelCeo && !destinoOficial && <Aviso texto={MENSAGEM_ERRO.destino} />}
 
-      <form action={decidirAutorizacaoOAuth} className="mt-6 flex flex-col gap-2 sm:flex-row-reverse">
+      {/* Fixo no rodapé: com a lista completa aberta, a decisão não some da tela. */}
+      <form
+        action={decidirAutorizacaoOAuth}
+        className="sticky bottom-0 z-10 -mx-6 -mb-6 mt-6 flex flex-col gap-2 rounded-b-2xl border-t border-border/70 bg-card px-6 py-4 sm:-mx-8 sm:-mb-8 sm:flex-row-reverse sm:px-8"
+      >
         <input type="hidden" name="authorization_id" value={id} />
         <BotoesConsentimento podeAprovar={podeAprovar} />
       </form>

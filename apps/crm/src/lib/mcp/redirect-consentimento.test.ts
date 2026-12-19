@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { redirectPermitidoParaConsentimento } from "./redirect-consentimento";
+import { clienteDesenhaTelas, redirectPermitidoParaConsentimento } from "./redirect-consentimento";
 
 describe("redirectPermitidoParaConsentimento", () => {
   it("should accept Claude's official registered callbacks", () => {
@@ -40,6 +40,24 @@ describe("redirectPermitidoParaConsentimento", () => {
       undefined,
     ]) {
       expect(redirectPermitidoParaConsentimento(uri), String(uri)).toBe(false);
+    }
+  });
+});
+
+describe("clienteDesenhaTelas", () => {
+  it("should allow actions only for Claude web/desktop clients", () => {
+    expect(clienteDesenhaTelas(["https://claude.ai/api/mcp/auth_callback"])).toBe(true);
+    expect(clienteDesenhaTelas(["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"])).toBe(true);
+  });
+
+  it("should keep loopback clients (Claude Code, local scripts) read-only", () => {
+    expect(clienteDesenhaTelas(["http://localhost:54321/callback"])).toBe(false);
+    expect(clienteDesenhaTelas(["https://claude.ai/api/mcp/auth_callback", "http://127.0.0.1:8080/callback"])).toBe(false);
+  });
+
+  it("should refuse empty, unknown or parameterized redirect lists", () => {
+    for (const lista of [[], null, undefined, ["https://evil.com/api/mcp/auth_callback"], ["https://claude.ai/api/mcp/auth_callback?x=1"], ["nao-e-url"]]) {
+      expect(clienteDesenhaTelas(lista), JSON.stringify(lista)).toBe(false);
     }
   });
 });

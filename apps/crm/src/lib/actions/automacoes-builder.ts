@@ -727,6 +727,8 @@ const ativasSchema = z
     confirmacao_reuniao: z.boolean().optional(),
     nps_automatico: z.boolean().optional(),
     alerta_inatividade: z.boolean().optional(),
+    // Lido pelo Engine (src/lib/mcp/acoes.ts), não por CF: fail-closed no erro.
+    conector_claude_acoes: z.boolean().optional(),
   })
   .catchall(z.boolean());
 
