@@ -140,7 +140,7 @@ export default function LinksContent() {
               </div>
               <div className="absolute top-0 right-0 h-full w-[40%]">
                 <div className="absolute inset-0 bg-gradient-to-r from-[#020617] via-[#020617]/20 to-transparent z-10" />
-                <img src={leandroPhoto.src} alt="Leandro Ribeiro" className="w-full h-full object-cover object-[center_20%] opacity-80 group-hover:scale-105 group-hover:opacity-100 transition-all duration-700 grayscale-[20%]" />
+                <img src={leandroPhoto.src} alt="Leandro Ribeiro" className="w-full h-full object-cover object-[center_38%] opacity-90 group-hover:scale-105 group-hover:opacity-100 transition-all duration-700 grayscale-[20%]" />
               </div>
             </div>
           </Link>
