@@ -697,6 +697,67 @@ const phonesNoChatbotBoasVindas = async (phones) => {
   return bloqueados;
 };
 
+// ─── Confirmação de presença da reunião (fluxo-engine) ──────────
+// A família que recebeu "1 Confirmo / 2 Preciso remarcar" responde ao FLUXO,
+// não à IA: duas respostas para o mesmo "1" = mensagem duplicada. Fica de fora
+// só a mensagem curta e sem pergunta (é o que o fluxo lê como resposta);
+// pergunta de verdade ("qual o link?") continua com o autônomo. Só conta se as
+// duas travas do fluxo estiverem ligadas para o número (desligado = ninguém
+// responderia). Telefone casado pelos 8 finais: erra só para o lado de calar.
+const ETAPAS_PRESENCA_COM_PERGUNTA = new Set(['aguardando', 'certeza', 'confirmada']);
+const MAX_PALAVRAS_RESPOSTA_PRESENCA = 12;
+
+const pareceRespostaPresenca = (texto) => {
+  const t = String(texto || '').trim();
+  if (!t || t.includes('?')) return false;
+  return t.split(/\s+/).filter(Boolean).length <= MAX_PALAVRAS_RESPOSTA_PRESENCA;
+};
+
+const lerTravasPresenca = async () => {
+  const [linhas, cfgs] = await Promise.all([
+    sbGet('fluxos?gatilho=eq.confirmacao_presenca&deleted_at=is.null&select=ativo&order=created_at.asc&limit=1'),
+    sbGet('configuracoes_sistema?chave=eq.confirmacao_presenca&select=valor&limit=1'),
+  ]);
+  let cfg = cfgs[0]?.valor ?? null;
+  if (typeof cfg === 'string') {
+    try {
+      cfg = JSON.parse(cfg);
+    } catch (e) {
+      log('WARN', 'presenca_config_invalida', { error: e.message });
+      cfg = null;
+    }
+  }
+  const modo = ['teste', 'global'].includes(cfg?.modo) ? cfg.modo : 'desligado';
+  const testadores = Array.isArray(cfg?.testadores)
+    ? cfg.testadores.map((t) => tail(t, 8)).filter((t) => t.length === 8)
+    : [];
+  return { ativo: linhas[0]?.ativo === true, modo, testadores };
+};
+
+const presencaAtende = (travas, phone) =>
+  travas.ativo && (travas.modo === 'global' || (travas.modo === 'teste' && travas.testadores.includes(tail(phone, 8))));
+
+const phonesNaConfirmacaoPresenca = async (candidatos) => {
+  const curtos = candidatos.filter((c) => pareceRespostaPresenca(c.texto));
+  if (curtos.length === 0) return new Set();
+  const abertas = await sbGet(
+    'fluxo_execucoes?variaveis->>programa=eq.confirmacao_presenca&status=in.(ativa,aguardando_resposta)'
+    + '&select=telefone:variaveis->>telefone,etapa:variaveis->>etapa,inicio:variaveis->>inicio&limit=500'
+  );
+  const agora = Date.now();
+  const tails = new Set(
+    abertas
+      .filter((e) => ETAPAS_PRESENCA_COM_PERGUNTA.has(e.etapa) && Date.parse(e.inicio) > agora)
+      .map((e) => tail(e.telefone, 8))
+      .filter((t) => t.length === 8)
+  );
+  if (tails.size === 0) return new Set();
+  const travas = await lerTravasPresenca();
+  return new Set(
+    curtos.filter((c) => tails.has(tail(c.phone, 8)) && presencaAtende(travas, c.phone)).map((c) => c.phone)
+  );
+};
+
 // ─── Busca as conversas de lead esperando resposta ──────────────
 // Elegível = a MAIS RECENTE 1:1 é do lead (from_me=false), idade entre DEBOUNCE
 // e MAX_AGE, não é o CEO, e a mensagem ainda não foi tratada (ultimo_tratado).
@@ -724,7 +785,7 @@ const buscarConversasElegiveis = async () => {
     if (!ultima.momment) continue;
     const idade = Date.now() - new Date(ultima.momment).getTime();
     if (idade < DEBOUNCE_MS || idade > MAX_AGE_MS) continue; // fresca demais / velha demais
-    candidatos.push({ phone, messageId: ultima.message_id, momment: ultima.momment });
+    candidatos.push({ phone, messageId: ultima.message_id, momment: ultima.momment, texto: ultima.texto });
   }
   if (candidatos.length === 0) return [];
 
@@ -737,6 +798,14 @@ const buscarConversasElegiveis = async () => {
     livres = candidatos.filter((c) => !noBoasVindas.has(c.phone));
   } catch (e) {
     log('WARN', 'boas_vindas_check_failed', { error: e.message });
+    return [];
+  }
+  // Resposta 1/2 à confirmação de presença é do fluxo. Mesmo fail-closed.
+  try {
+    const naPresenca = await phonesNaConfirmacaoPresenca(livres);
+    livres = livres.filter((c) => !naPresenca.has(c.phone));
+  } catch (e) {
+    log('WARN', 'presenca_check_failed', { error: e.message });
     return [];
   }
   if (livres.length === 0) return [];
