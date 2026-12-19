@@ -107,7 +107,8 @@ function registrarPrepararDecisao(server: McpServer, ctx: ContextoServidor): voi
       title: "Preparar decisão da fila",
       description:
         "Quando a pessoa pede para aprovar ou reprovar um lead da fila de aprovação: abre na conversa o quadro de " +
-        "confirmação já preenchido. `aprovar` manda a mensagem automática de boas-vindas; `aprovar_sem_mensagem` não. " +
+        "confirmação já preenchido. `aprovar` põe o lead no pipeline e na régua de mensagens automáticas (regras de " +
+        "sempre do Engine); `aprovar_sem_mensagem` põe no pipeline sem mensagem automática. " +
         `${NAO_EXECUTA} Recebe o id de \`fila_aprovacao\` ou \`buscar_leads\`.`,
       inputSchema: {
         lead_id: z.uuid().describe("id do cadastro (form_submissions.id)"),

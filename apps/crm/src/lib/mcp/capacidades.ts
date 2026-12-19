@@ -1,0 +1,211 @@
+import { JANELA_DUPLICATA_MS, LIMITE_ACOES_HORA, LIMITE_ENVIOS_HORA } from "./limites";
+import { VALIDADE_TOKEN_TELA_MS } from "./token-tela";
+
+// ════════════════════════════════════════════════════════════════════════
+// O que o conector do Claude faz, em linguagem de gente: fonte única do
+// texto da tela de consentimento (/oauth/consent). O teste do servidor
+// (ferramentas.test.ts) cobra que TODA ferramenta registrada apareça aqui e
+// que nada aqui aponte para ferramenta que não existe — a tela nunca promete
+// menos nem mais do que o conector entrega.
+// ════════════════════════════════════════════════════════════════════════
+
+export interface Capacidade {
+  readonly titulo: string;
+  readonly detalhe: string;
+  /** Ferramentas MCP que entregam esta capacidade. */
+  readonly ferramentas: readonly string[];
+}
+
+export interface GrupoCapacidades {
+  readonly titulo: string;
+  readonly itens: readonly Capacidade[];
+}
+
+const MINUTO_MS = 60_000;
+
+export const CONSULTAS: readonly GrupoCapacidades[] = [
+  {
+    titulo: "Leads e fila de aprovação",
+    itens: [
+      {
+        titulo: "Buscar leads",
+        detalhe:
+          "Procura em toda a base pelo nome do atleta ou do responsável, e-mail ou telefone e mostra a classe da IA, a decisão da fila e a etapa do deal.",
+        ferramentas: ["buscar_leads"],
+      },
+      {
+        titulo: "Dossiê do lead",
+        detalhe:
+          "Tudo de um cadastro: respostas do formulário, classificação da IA (classe, score, sinais e motivo), decisão da fila, deal e reunião.",
+        ferramentas: ["dossie_lead"],
+      },
+      {
+        titulo: "Fila de aprovação",
+        detalhe:
+          "Leads QUENTE e MORNO esperando a sua decisão, do maior score financeiro para o menor, com faixa de investimento, profissão do responsável e o motivo da IA.",
+        ferramentas: ["fila_aprovacao"],
+      },
+    ],
+  },
+  {
+    titulo: "Pipeline e funil",
+    itens: [
+      {
+        titulo: "Quadro do pipeline",
+        detalhe:
+          "As colunas com os nomes que você configurou e os deals de cada uma: atleta, responsável, próxima ação e prazo, valor estimado e reunião.",
+        ferramentas: ["listar_deals"],
+      },
+      {
+        titulo: "Resumo do pipeline",
+        detalhe:
+          "Deals por etapa, contratos ganhos e perdidos e a taxa de conversão, com a mesma regra do Pipeline e do War Room.",
+        ferramentas: ["resumo_pipeline"],
+      },
+      {
+        titulo: "Funil do período",
+        detalhe:
+          "Cadastros dos últimos dias por classe da IA, aprovados e reprovados na fila, reuniões marcadas e contratos assinados.",
+        ferramentas: ["funil_periodo"],
+      },
+    ],
+  },
+  {
+    titulo: "Conversas, reuniões e tarefas",
+    itens: [
+      {
+        titulo: "Conversa de WhatsApp",
+        detalhe: "As últimas mensagens trocadas com a família de um lead (registradas desde julho de 2026).",
+        ferramentas: ["conversa_whatsapp"],
+      },
+      {
+        titulo: "Agenda de reuniões",
+        detalhe: "Reuniões dos próximos e dos últimos dias, com etapa do deal, link e o resumo da transcrição.",
+        ferramentas: ["agenda_reunioes"],
+      },
+      {
+        titulo: "Tarefas abertas",
+        detalhe: "Tarefas pendentes, em andamento ou atrasadas, por ordem de prazo, com o responsável.",
+        ferramentas: ["tarefas_abertas"],
+      },
+    ],
+  },
+  {
+    titulo: "Gestão",
+    itens: [
+      {
+        titulo: "Painel executivo",
+        detalhe:
+          "Os números do War Room: receita do mês, pipeline em aberto, taxa de conversão, famílias em risco, fila de aprovação e alertas críticos.",
+        ferramentas: ["painel_executivo"],
+      },
+      {
+        titulo: "Cobrança",
+        detalhe: "Parcelas atrasadas e as que vencem nos próximos dias, com valor, forma de pagamento e o atleta.",
+        ferramentas: ["cobranca_parcelas"],
+      },
+      {
+        titulo: "Marketing e CAC",
+        detalhe: "Gasto de mídia, leads, clientes e custo de aquisição por lead, por lead qualificado e por cliente.",
+        ferramentas: ["marketing_cac"],
+      },
+      {
+        titulo: "Saúde do sistema",
+        detalhe:
+          "Os checks da Observabilidade: conexões (WhatsApp, banco, IA, agenda) e se as rotinas automáticas estão rodando.",
+        ferramentas: ["saude_sistema"],
+      },
+    ],
+  },
+];
+
+export const PREPAROS: readonly Capacidade[] = [
+  {
+    titulo: "Escrever mensagem",
+    detalhe:
+      "Escreve um rascunho de WhatsApp ou e-mail para a família de um lead e abre o compositor na conversa para você revisar e editar.",
+    ferramentas: ["compor_mensagem"],
+  },
+  {
+    titulo: "Preparar aprovação ou reprovação",
+    detalhe: "Abre o quadro já preenchido com os dados do lead e a escolha: aprovar, aprovar sem mensagem ou reprovar.",
+    ferramentas: ["preparar_decisao_lead"],
+  },
+  {
+    titulo: "Preparar mudança de etapa",
+    detalhe:
+      "Abre o quadro com a etapa atual e a nova. Voltar etapa pede um motivo; marcar como perdido pede o motivo da perda.",
+    ferramentas: ["preparar_mudanca_etapa"],
+  },
+  {
+    titulo: "Preparar tarefa",
+    detalhe: "Abre o quadro de uma tarefa para você, com prazo e prioridade, ligada ao deal do atleta quando houver.",
+    ferramentas: ["preparar_tarefa"],
+  },
+];
+
+export const ACOES_COM_CLIQUE: readonly Capacidade[] = [
+  {
+    titulo: "Enviar WhatsApp",
+    detalhe: "Sai exatamente o texto que você revisou, para o WhatsApp da família daquele lead.",
+    ferramentas: ["acao_enviar_mensagem"],
+  },
+  {
+    titulo: "Enviar e-mail",
+    detalhe: "Saem o assunto e o texto que você revisou, para o e-mail da família daquele lead.",
+    ferramentas: ["acao_enviar_mensagem"],
+  },
+  {
+    titulo: "Aprovar lead",
+    detalhe:
+      "O lead entra no pipeline. No quadro você escolhe se ele segue a régua de mensagens automáticas ou entra sem mensagem.",
+    ferramentas: ["acao_aprovar_lead"],
+  },
+  {
+    titulo: "Reprovar lead",
+    detalhe: "O lead fica fora do pipeline e não recebe mensagens. O motivo é opcional.",
+    ferramentas: ["acao_reprovar_lead"],
+  },
+  {
+    titulo: "Mudar a etapa de um deal",
+    detalhe:
+      "Move o deal com os mesmos efeitos de mover no Pipeline. Se ele mudou de etapa depois que o quadro abriu, o Engine recusa.",
+    ferramentas: ["acao_mover_deal"],
+  },
+  {
+    titulo: "Criar tarefa",
+    detalhe: "Cria a tarefa para você, com prazo e prioridade.",
+    ferramentas: ["acao_criar_tarefa"],
+  },
+];
+
+/** Ferramentas sem efeito próprio (não aparecem como capacidade na tela). */
+export const FERRAMENTAS_INTERNAS: readonly string[] = [
+  // Só entrega à tela o token que liga os botões de ação desta conexão.
+  "abrir_sessao_tela",
+];
+
+export const TRAVAS: readonly string[] = [
+  "Só CEO e CTO com conta ativa conectam e usam o conector.",
+  "Ações só pelo Claude no site ou no app. Outro aplicativo conectado fica só com as consultas.",
+  "Nada muda no Engine sem o seu clique em Confirmar ou Enviar no quadro.",
+  `Cada quadro vale ${VALIDADE_TOKEN_TELA_MS / MINUTO_MS} minutos e nunca executa duas vezes, nem com clique duplo.`,
+  `Limite por hora: ${LIMITE_ACOES_HORA} ações e ${LIMITE_ENVIOS_HORA} mensagens. A mesma mensagem para o mesmo lead não sai de novo em ${JANELA_DUPLICATA_MS / MINUTO_MS} minutos.`,
+  "A chave em Automações › Sistema desliga todas as ações na hora.",
+  "Cada ação segue as mesmas regras do Engine e fica registrada com o seu nome.",
+];
+
+export const NUNCA_FAZ: readonly string[] = [
+  "Não age sozinho: sem o seu clique, só consulta e prepara.",
+  "Não apaga nada e não mexe em parcelas, usuários nem configurações.",
+  "Não envia mensagem em massa: cada envio é um lead, um texto revisado, um clique.",
+  "O dossiê não traz endereço completo nem data de nascimento do atleta.",
+];
+
+/** Toda ferramenta citada pela tela (para o teste de cobertura). */
+export function ferramentasDescritas(): string[] {
+  const itens = [...CONSULTAS.flatMap((g) => g.itens), ...PREPAROS, ...ACOES_COM_CLIQUE];
+  return [...new Set([...itens.flatMap((c) => c.ferramentas), ...FERRAMENTAS_INTERNAS])].sort();
+}
+
+export const TOTAL_CONSULTAS = CONSULTAS.reduce((soma, g) => soma + g.itens.length, 0);

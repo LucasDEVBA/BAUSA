@@ -25,6 +25,7 @@ import { aprovarLead, reprovarLead } from "@/lib/actions/leads";
 
 import { ACOES_SO_TELA } from "./acoes";
 import { type ContextoMcp } from "./auth";
+import { ACOES_COM_CLIQUE, ferramentasDescritas, PREPAROS } from "./capacidades";
 import { criarServidorMcp } from "./ferramentas";
 
 type Resposta = { data: unknown; error: { message: string } | null; count?: number | null };
@@ -96,6 +97,16 @@ describe("conector MCP do Engine", () => {
       expect(t.annotations?.readOnlyHint, t.name).toBe(true);
       expect((t._meta as MetaUi)?.ui?.resourceUri, t.name).toMatch(/^ui:\/\/bausa-engine\/easy-[0-9a-f]{12}\.html$/);
     }
+  });
+
+  it("should describe every registered tool on the consent screen and nothing else", async () => {
+    const { client } = await conectar({});
+    const { tools } = await client.listTools();
+    expect(ferramentasDescritas()).toEqual(tools.map((t) => t.name).sort());
+    // Toda ação só-da-tela com efeito aparece em "Só com o seu clique", e nenhum preparo é ação.
+    const acoesNaTela = new Set(ACOES_COM_CLIQUE.flatMap((c) => c.ferramentas));
+    for (const nome of ACOES_SO_TELA.filter((n) => n !== "abrir_sessao_tela")) expect(acoesNaTela, nome).toContain(nome);
+    for (const p of PREPAROS) for (const nome of p.ferramentas) expect(ACOES_SO_TELA as readonly string[]).not.toContain(nome);
   });
 
   it("should serve the screen as an MCP App resource with a sandbox domain and no network access", async () => {
