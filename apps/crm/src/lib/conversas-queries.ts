@@ -589,6 +589,8 @@ export async function fetchCadenciaPosReuniao(period: ConversaPeriod): Promise<C
 
 export interface ConversaEstadoItem {
   phone: string;
+  /** Cadastro (form_submissions.id) quando o telefone casa com um lead. */
+  leadId: string | null;
   /** Nome do atleta/responsável quando o telefone casa com um lead. */
   nome: string | null;
   classificacao: string | null;
@@ -605,47 +607,115 @@ export interface EstadosConversa {
 
 const LISTA_MAX = 100;
 
+type SupabaseServer = Awaited<ReturnType<typeof createServerSupabaseClient>>;
+
+const estadosVazios = (): EstadosConversa => ({
+  aguardandoLead: [],
+  aguardandoVoce: [],
+  primeiroContatoSemResposta: [],
+  linkRespondeuNaoAgendou: [],
+});
+
+/** Os baldes + o que a tela não usa e o conector precisa para não mentir. */
+export interface EstadosConversaLidos extends EstadosConversa {
+  /** Quantas conversas há em cada balde ANTES do corte em LISTA_MAX. */
+  totais: Record<keyof EstadosConversa, number>;
+  /** Leituras secundárias que falharam (nomes dos leads, links): os baldes saem incompletos. */
+  falhas: string[];
+  /** Histórico maior que o teto lido: só as mensagens mais recentes entraram na conta. */
+  truncado: boolean;
+}
+
+/** Tela /analytics/conversas: erro de leitura vira caixa vazia (a página não cai). */
 export async function fetchEstadosConversa(period: ConversaPeriod): Promise<EstadosConversa> {
   const supabase = await createServerSupabaseClient();
-  const vazio: EstadosConversa = {
-    aguardandoLead: [],
-    aguardandoVoce: [],
-    primeiroContatoSemResposta: [],
-    linkRespondeuNaoAgendou: [],
+  try {
+    const lidos = await lerEstadosConversa(supabase, period);
+    if (lidos.falhas.length > 0 || lidos.truncado) {
+      console.error({ level: "warn", action: "conversas_estados_incompletos", falhas: lidos.falhas, truncado: lidos.truncado });
+    }
+    return {
+      aguardandoLead: lidos.aguardandoLead,
+      aguardandoVoce: lidos.aguardandoVoce,
+      primeiroContatoSemResposta: lidos.primeiroContatoSemResposta,
+      linkRespondeuNaoAgendou: lidos.linkRespondeuNaoAgendou,
+    };
+  } catch (e) {
+    console.error({
+      level: "error",
+      action: "conversas_estados",
+      message: e instanceof Error ? e.message : String(e),
+    });
+    return estadosVazios();
+  }
+}
+
+/**
+ * Os quatro baldes com o client recebido (tela ou conector do Claude). LANÇA
+ * se as mensagens não puderem ser lidas; falha das leituras secundárias volta
+ * em `falhas`: quem chama decide entre degradar (tela) e avisar (conector —
+ * caixa vazia ou sem nomes por erro não pode parecer caixa em dia).
+ */
+export async function lerEstadosConversa(
+  supabase: SupabaseServer,
+  period: ConversaPeriod,
+): Promise<EstadosConversaLidos> {
+  const vazio: EstadosConversaLidos = {
+    ...estadosVazios(),
+    totais: { aguardandoLead: 0, aguardandoVoce: 0, primeiroContatoSemResposta: 0, linkRespondeuNaoAgendou: 0 },
+    falhas: [],
+    truncado: false,
   };
 
   // 3 consultas: mensagens SEM texto (leve), só as mensagens com o link de
   // agendamento (filtro no servidor — trazer texto de tudo dobraria o
   // payload à toa) e os leads para nomear/checar agendamento.
+  // Paginado: .limit(FETCH_LIMIT) era teto falso (max_rows=1000) — com ~7,6 mil
+  // mensagens os estados saíam só das 1000 mais recentes e quem tinha a nossa
+  // mensagem antes do corte virava "1º contato sem resposta".
   const [msgsRes, linksRes, leadsRes] = await Promise.all([
-    supabase
-      .from("whatsapp_mensagens")
-      .select("from_me, phone, momment, created_at")
-      .eq("is_grupo", false)
-      .order("created_at", { ascending: false })
-      .limit(FETCH_LIMIT),
-    supabase
-      .from("whatsapp_mensagens")
-      .select("phone, momment, created_at")
-      .eq("is_grupo", false)
-      .eq("from_me", true)
-      .or("texto.ilike.%bolsaatletausa.com/agendar%,texto.ilike.%bolsaatletausa.com/l/%")
-      .order("created_at", { ascending: false })
-      .limit(2_000),
+    buscarTodasAsPaginas(
+      (de, ate) =>
+        supabase
+          .from("whatsapp_mensagens")
+          .select("from_me, phone, momment, created_at")
+          .eq("is_grupo", false)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(de, ate),
+      { teto: FETCH_LIMIT },
+    ),
+    buscarTodasAsPaginas(
+      (de, ate) =>
+        supabase
+          .from("whatsapp_mensagens")
+          .select("phone, momment, created_at")
+          .eq("is_grupo", false)
+          .eq("from_me", true)
+          .or("texto.ilike.%bolsaatletausa.com/agendar%,texto.ilike.%bolsaatletausa.com/l/%")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(de, ate),
+      { teto: FETCH_LIMIT },
+    ),
     // .limit(3_000) era teto falso (max_rows=1000) e SEM ordem: acima de 1000
     // cadastros vinha um subconjunto arbitrário e conversas ficavam sem nome
     // (T8.4 — mesma classe do "não tá todos aqui").
     buscarTodasAsPaginas((de, ate) =>
       supabase
         .from("form_submissions")
-        .select("athlete_name, guardian_name, athlete_whatsapp, guardian_whatsapp, qualification_classification, meeting_scheduled")
+        .select("id, athlete_name, guardian_name, athlete_whatsapp, guardian_whatsapp, qualification_classification, meeting_scheduled")
         .is("deleted_at", null)
         .order("submitted_at", { ascending: false })
         .order("id", { ascending: false })
         .range(de, ate),
     ),
   ]);
-  if (msgsRes.error || !msgsRes.data?.length) return vazio;
+  if (msgsRes.error) throw new Error(`whatsapp_mensagens: ${msgsRes.error.message}`);
+  if (!msgsRes.data?.length) return vazio;
+  const falhas: string[] = [];
+  if (linksRes.error) falhas.push("mensagens com o link de agendamento");
+  if (leadsRes.error || leadsRes.truncado) falhas.push("cadastros dos leads (nomes e reuniões)");
 
   type Msg = { from_me: boolean; phone: string; momment: string | null; created_at: string };
   const tempoMs = (r: Msg) => Date.parse(r.momment ?? r.created_at);
@@ -657,9 +727,10 @@ export async function fetchEstadosConversa(period: ConversaPeriod): Promise<Esta
   // número casou: atleta = nome do atleta; responsável = padrão
   // "<responsável> - Resp - <atleta>" (nomeContatoResponsavel — pedido do
   // CEO 2026-08-23). Mesmo número p/ os dois = só o nome do atleta.
-  type LeadInfo = { nome: string; classificacao: string | null; agendou: boolean };
+  type LeadInfo = { leadId: string; nome: string; classificacao: string | null; agendou: boolean };
   const leadPorTail = new Map<string, LeadInfo>();
   for (const l of (leadsRes.data ?? []) as Array<{
+    id: string;
     athlete_name: string;
     guardian_name: string | null;
     athlete_whatsapp: string | null;
@@ -668,6 +739,7 @@ export async function fetchEstadosConversa(period: ConversaPeriod): Promise<Esta
     meeting_scheduled: boolean | null;
   }>) {
     const base = {
+      leadId: l.id,
       classificacao: l.qualification_classification,
       agendou: l.meeting_scheduled === true,
     };
@@ -724,6 +796,7 @@ export async function fetchEstadosConversa(period: ConversaPeriod): Promise<Esta
     const lead = leadPorTail.get(tail10(phone));
     return {
       phone,
+      leadId: lead?.leadId ?? null,
       nome: lead?.nome ?? null,
       classificacao: lead?.classificacao ?? null,
       ultimaEm: new Date(e.ultimaMs).toISOString(),
@@ -756,9 +829,11 @@ export async function fetchEstadosConversa(period: ConversaPeriod): Promise<Esta
   }
 
   // Mais antigo primeiro: quem espera há mais tempo aparece no topo.
+  const totais = { ...vazio.totais };
   for (const k of Object.keys(out) as (keyof EstadosConversa)[]) {
+    totais[k] = out[k].length;
     out[k].sort((a, b) => b.diasNoEstado - a.diasNoEstado);
     out[k] = out[k].slice(0, LISTA_MAX);
   }
-  return out;
+  return { ...out, totais, falhas, truncado: msgsRes.truncado || linksRes.truncado };
 }
