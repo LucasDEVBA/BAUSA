@@ -1690,12 +1690,36 @@ test('links fixos: a migration cria os 3 slugs no encurtador, sem sobrescrever, 
   }
   const reservadosEngine = lerFonte(path.join(CRM, 'lib', 'actions', 'links-curtos.ts'));
   const bloco = reservadosEngine.slice(reservadosEngine.indexOf('const SLUGS_RESERVADOS'), reservadosEngine.indexOf(']);'));
-  const rotasSite = lerFonte(path.join(RAIZ, 'apps', 'web', 'src', 'config', 'routes.ts'));
+  // A lista de rotas reservadas do site mora em src/config/routes.ts no site
+  // multipage e no próprio middleware.ts no site anterior (o de produção até o
+  // multipage subir). Vale a que existir — e as pastas reais de app/[locale].
+  const web = path.join(RAIZ, 'apps', 'web');
+  const fontesRotas = [path.join(web, 'src', 'config', 'routes.ts'), path.join(web, 'middleware.ts')]
+    .filter((arquivo) => fs.existsSync(arquivo));
+  assert.ok(fontesRotas.length > 0, 'lista de rotas reservadas do site não encontrada');
+  const rotasSite = fontesRotas.map((arquivo) => fs.readFileSync(arquivo, 'utf8')).join('\n');
+  const pastasSite = pastasDeRota(path.join(web, 'app', '[locale]'));
   for (const slug of slugs) {
     assert.ok(!bloco.includes(`"${slug}"`), `"${slug}" é reservado no Engine`);
     assert.ok(!rotasSite.includes(`"${slug}"`) && !rotasSite.includes(`'${slug}'`), `"${slug}" é rota do site`);
+    assert.ok(!pastasSite.has(slug), `"${slug}" é página do site`);
   }
 });
+
+/** Segmentos de rota em app/[locale] (atravessa grupos como "(site)"). */
+function pastasDeRota(dir) {
+  const nomes = new Set();
+  if (!fs.existsSync(dir)) return nomes;
+  for (const entrada of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entrada.isDirectory()) continue;
+    if (/^\(.*\)$/.test(entrada.name)) {
+      for (const nome of pastasDeRota(path.join(dir, entrada.name))) nomes.add(nome);
+    } else {
+      nomes.add(entrada.name);
+    }
+  }
+  return nomes;
+}
 
 test('painel: cliques vêm dos 3 links fixos', () => {
   const queries = lerFonte(path.join(CRM, 'lib', 'chatbot-boas-vindas-queries.ts'));
