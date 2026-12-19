@@ -989,3 +989,47 @@ test('lock perdido no meio do passo: não sobrescreve o estado de quem pegou a c
   assert.equal(e.lock_until, '2099-01-01T00:00:00.000Z', 'e o lock dele também');
   assert.ok(cp.LOCK_MS >= 5 * MIN, 'lock maior que o pior passo (2 envios de 60s + liberar a agenda)');
 });
+
+// ─── Promote seletivo (19/12) ─────────────────────────────────────
+// O reenvio da "Reunião confirmada" nasceu na develop chamando helpers de
+// idioma (#465) que a main ainda não tinha: `node --check` passava e a CF
+// quebraria com ReferenceError no primeiro reagendamento. Toda função chamada
+// pelos trechos novos do calendar-webhook tem de existir no próprio arquivo.
+const NAO_SAO_FUNCOES = new Set([
+  'if', 'for', 'while', 'switch', 'catch', 'return', 'async', 'await', 'typeof', 'new', 'function',
+  'String', 'Number', 'Boolean', 'Date', 'JSON', 'Object', 'Array', 'Promise', 'Error', 'Math',
+  'encodeURIComponent', 'decodeURIComponent', 'parseInt', 'parseFloat', 'isNaN', 'setTimeout',
+]);
+
+function corpoDe(fonte, inicio) {
+  const de = fonte.indexOf(inicio);
+  assert.ok(de >= 0, `trecho não encontrado: ${inicio}`);
+  const ate = fonte.indexOf('\n};\n', de);
+  assert.ok(ate > de, `fim do trecho não encontrado: ${inicio}`);
+  return fonte.slice(de, ate);
+}
+
+function definidaNoArquivo(fonte, nome) {
+  return new RegExp(`(?:const|let|var|function)\\s+${nome}\\b`).test(fonte)
+    || new RegExp(`\\{[^}]*\\b${nome}\\b[^}]*\\}\\s*=\\s*require\\(`).test(fonte);
+}
+
+test('calendar-webhook: os trechos da confirmação só chamam funções definidas ou importadas no arquivo', () => {
+  const fonte = lerFonte(CALENDAR_FILE);
+  const trechos = [
+    'const confirmarReuniaoRemarcada = async',
+    'const liberarHorarioDoDeal = async',
+    'const resyncDealMeeting = async',
+  ];
+  for (const inicio of trechos) {
+    const corpo = corpoDe(fonte, inicio)
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '')
+      .replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
+    const chamadas = new Set([...corpo.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]));
+    for (const nome of chamadas) {
+      if (NAO_SAO_FUNCOES.has(nome)) continue;
+      assert.ok(definidaNoArquivo(fonte, nome), `${inicio.split(' ')[1]} chama "${nome}", que não existe no calendar-webhook`);
+    }
+  }
+});
