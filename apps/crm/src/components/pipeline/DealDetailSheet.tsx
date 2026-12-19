@@ -61,6 +61,7 @@ import {
 } from "@/components/documentos/DocumentosChecklist";
 import { DealContratoTab } from "./DealContratoTab";
 import { ConversaLeadPanel } from "@/components/whatsapp/ConversaLeadPanel";
+import { PresencaReuniaoStatus } from "./PresencaReuniaoStatus";
 
 interface DealDetailSheetProps {
   deal: Deal | null;
@@ -1136,6 +1137,7 @@ export function DealDetailSheet({
                         Agendada
                       </span>
                     </div>
+                    <PresencaReuniaoStatus dealId={deal.id} />
                     {deal.reuniao_data && (
                       <div>
                         <p className="text-xs text-muted-foreground">Data / Hora</p>

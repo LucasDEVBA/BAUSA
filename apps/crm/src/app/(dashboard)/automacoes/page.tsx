@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { requirePapel } from "@/lib/auth";
 import { listarAgentsAtivos } from "@/lib/actions/agents";
 import { carregarPainelChatbot } from "@/lib/chatbot-boas-vindas-queries";
+import { carregarPainelPresenca } from "@/lib/confirmacao-presenca-queries";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import type {
   SchedulerMensagens,
@@ -47,6 +48,7 @@ export default async function AutomacoesPage() {
     // "Agent (opcional)" das ações/gates de IA do builder (F5-PR2).
     agentsAutomacao,
     chatbot,
+    presenca,
   ] = await Promise.all([
     supabase
       .from("automacoes")
@@ -71,6 +73,8 @@ export default async function AutomacoesPage() {
     listarAgentsAtivos("automacao"),
     // Aba Chatbot — fail-closed: erro de leitura aparece como desligado.
     carregarPainelChatbot(supabase),
+    // Mesma aba: confirmação de presença da reunião (também fail-closed).
+    carregarPainelPresenca(supabase),
   ]);
 
   // Resolve nomes dos leads/atletas referenciados pelos runs (aba Execuções)
@@ -206,6 +210,7 @@ export default async function AutomacoesPage() {
       cacCfg={cacCfg}
       npsCfg={npsCfg}
       chatbot={chatbot}
+      presenca={presenca}
       // Server Component dinâmico (force-dynamic): timestamp de request-time é
       // intencional — âncora da janela "últimos 7 dias" dos KPIs de execução.
       // eslint-disable-next-line react-hooks/purity
