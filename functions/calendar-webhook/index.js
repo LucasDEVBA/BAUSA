@@ -994,10 +994,13 @@ const confirmarReuniaoRemarcada = async (lead, event) => {
     ? await criarLinkReuniaoPremium(lead.athlete_name, event.hangoutLink)
     : SITE_URL;
   const meetingVars = buildMeetingVars(lead, confirmName, confirmPhone, event, leadMeetLink);
-  const leadCustomMsg = renderTemplate(mensagensCustom?.meeting_confirmed?.lead, meetingVars);
+  const idiomaLead = resolverIdioma(lead.idioma);
+  const leadCustomMsg = temTraducao(idiomaLead)
+    ? null
+    : renderTemplate(mensagensCustom?.meeting_confirmed?.lead, meetingVars);
   const ceoCustomMsg = renderTemplate(mensagensCustom?.meeting_confirmed?.ceo, meetingVars);
   const leadSent = confirmPhone
-    ? await sendConfirmationWhatsApp(confirmPhone, confirmName, event, leadCustomMsg, leadMeetLink)
+    ? await sendConfirmationWhatsApp(confirmPhone, confirmName, event, leadCustomMsg, leadMeetLink, idiomaLead)
     : false;
   const ceoSent = await notifyCeo(
     lead.athlete_name, lead.guardian_name || lead.athlete_name, confirmPhone || 'N/A', lead.email, event, ceoCustomMsg,
