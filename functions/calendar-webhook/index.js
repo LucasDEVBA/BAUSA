@@ -18,6 +18,10 @@ const RUNS_SCHEMA = 'public';
 // link quebrado (mesmo gate "só age em produção" do monitor-health).
 const NOTIF_SCHEMA = 'public';
 const AVISO_FORA_PIPELINE_ATIVO = SUPABASE_SCHEMA === 'public';
+// Confirmação de presença (fluxo-engine): liberar o horário de quem remarcou e
+// mandar a "Reunião confirmada" do novo agendamento. Deals só existem em
+// public, então só a instância de produção age (mesmo gate do aviso acima).
+const PRESENCA_ATIVA_NESTE_AMBIENTE = SUPABASE_SCHEMA === 'public';
 const SEND_WHATSAPP_URL       = process.env.SEND_WHATSAPP_URL;
 const SYNC_LEADS_URL          = process.env.SYNC_LEADS_URL;
 const SERVICE_ACCOUNT_EMAIL   = process.env.SERVICE_ACCOUNT_EMAIL;
@@ -554,7 +558,7 @@ const avisarReuniaoForaDoPipeline = async (lead, event, origem) => {
 // sem re-notificar (silencioso). Só atualiza para frente (event.start >= a
 // reunião atual) para não reverter a um evento antigo quando o webhook
 // reprocessa um evento passado. Nunca lança — não faz parte do funil crítico.
-const resyncDealMeeting = async (leadId, event) => {
+const resyncDealMeeting = async (leadId, event, lead = null) => {
   const eventId = event.id;
   if (!eventId) return false;
 
@@ -585,7 +589,7 @@ const resyncDealMeeting = async (leadId, event) => {
   // Deal ativo mais recente do atleta (já passou de 'lead' na remarcação).
   // Exclui 'perdido' p/ não ressincronizar um deal encerrado.
   const dealUrl = `${SUPABASE_URL}/rest/v1/deals?atleta_id=eq.${atletaId}&deleted_at=is.null` +
-    `&etapa=neq.perdido&select=id,google_calendar_event_id&order=created_at.desc&limit=1`;
+    `&etapa=neq.perdido&select=id,google_calendar_event_id,reuniao_confirmacao&order=created_at.desc&limit=1`;
   const dealRes = await httpRequest(dealUrl, {
     method: 'GET',
     headers: {
@@ -602,7 +606,24 @@ const resyncDealMeeting = async (leadId, event) => {
   if (deal.google_calendar_event_id === eventId) return false;
 
   const meetLink = event.hangoutLink || event.htmlLink || '';
-  const updateUrl = `${SUPABASE_URL}/rest/v1/deals?id=eq.${deal.id}`;
+  // CAS no evento antigo: duas notificações do mesmo agendamento não
+  // ressincronizam (nem confirmam) duas vezes.
+  const filtroAntigo = deal.google_calendar_event_id
+    ? `google_calendar_event_id=eq.${encodeURIComponent(deal.google_calendar_event_id)}`
+    : 'google_calendar_event_id=is.null';
+  // A família tinha remarcado pela confirmação de presença: este é o novo
+  // agendamento. O status antigo é consumido aqui (vale para o evento velho).
+  const aposRemarcar = deal.reuniao_confirmacao === 'remarcada';
+  const patch = {
+    google_calendar_event_id: eventId,
+    reuniao_data: meetDate,
+    reuniao_link: meetLink,
+    reuniao_agendada_at: new Date().toISOString(),
+  };
+  if (aposRemarcar) {
+    Object.assign(patch, { reuniao_confirmacao: null, reuniao_confirmacao_em: null, reuniao_confirmacao_evento: null });
+  }
+  const updateUrl = `${SUPABASE_URL}/rest/v1/deals?id=eq.${deal.id}&${filtroAntigo}`;
   const updateRes = await httpRequest(updateUrl, {
     method: 'PATCH',
     headers: {
@@ -610,15 +631,27 @@ const resyncDealMeeting = async (leadId, event) => {
       'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
       'Content-Profile': SUPABASE_SCHEMA,
       'Content-Type': 'application/json',
+      'Prefer': 'return=representation',
     },
-  }, JSON.stringify({
-    google_calendar_event_id: eventId,
-    reuniao_data: meetDate,
-    reuniao_link: meetLink,
-    reuniao_agendada_at: new Date().toISOString(),
-  }));
+  }, JSON.stringify(patch));
 
-  return updateRes.statusCode < 400;
+  if (updateRes.statusCode >= 400) return false;
+  let atualizados = [];
+  try {
+    atualizados = JSON.parse(updateRes.body || '[]');
+  } catch {
+    atualizados = [];
+  }
+  if (!Array.isArray(atualizados) || atualizados.length === 0) return false;
+
+  if (aposRemarcar && lead) {
+    try {
+      await confirmarReuniaoRemarcada(lead, event);
+    } catch (err) {
+      log('WARN', 'confirmacao_pos_remarcacao_falhou', { eventId, error: err.message });
+    }
+  }
+  return true;
 };
 
 // ─── Formatar telefone (E.164) ────────────────────────────────
@@ -940,6 +973,83 @@ const notifyCeo = async (athleteName, guardianName, phone, email, event, customM
   return sent;
 };
 
+// ─── Novo agendamento de quem remarcou pela confirmação de presença ───────
+// Quadro do chatbot (18/12): "quem remarca deixa de receber as mensagens da
+// reunião antiga, e a nova recebe a Reunião confirmada". O caminho normal só
+// confirma a PRIMEIRA reunião (CAS em meeting_scheduled) — aqui é a segunda,
+// disparada pelo resync quando o deal estava 'remarcada'. Mesmo texto, mesmo
+// toggle (confirmacao_reuniao) e mesmo aviso ao CEO da primeira vez.
+const confirmarReuniaoRemarcada = async (lead, event) => {
+  if (!PRESENCA_ATIVA_NESTE_AMBIENTE) return false;
+  const ativas = await fetchAtivas();
+  if (ativas.confirmacao_reuniao === false) {
+    log('WARN', 'confirmacao_reuniao_desativada_skip', { athlete: lead.athlete_name, remarcacao: true });
+    return false;
+  }
+  await patchEventTitle(event, lead.athlete_name);
+  const confirmPhone = extractPhoneFromEvent(event) || lead.guardian_whatsapp || lead.athlete_whatsapp;
+  const confirmName = lead.guardian_name || lead.athlete_name;
+  const mensagensCustom = await fetchMensagensCustom();
+  const leadMeetLink = event.hangoutLink
+    ? await criarLinkReuniaoPremium(lead.athlete_name, event.hangoutLink)
+    : SITE_URL;
+  const meetingVars = buildMeetingVars(lead, confirmName, confirmPhone, event, leadMeetLink);
+  const idiomaLead = resolverIdioma(lead.idioma);
+  const leadCustomMsg = temTraducao(idiomaLead)
+    ? null
+    : renderTemplate(mensagensCustom?.meeting_confirmed?.lead, meetingVars);
+  const ceoCustomMsg = renderTemplate(mensagensCustom?.meeting_confirmed?.ceo, meetingVars);
+  const leadSent = confirmPhone
+    ? await sendConfirmationWhatsApp(confirmPhone, confirmName, event, leadCustomMsg, leadMeetLink, idiomaLead)
+    : false;
+  const ceoSent = await notifyCeo(
+    lead.athlete_name, lead.guardian_name || lead.athlete_name, confirmPhone || 'N/A', lead.email, event, ceoCustomMsg,
+  );
+  log('INFO', 'confirmacao_pos_remarcacao', { eventId: event.id, leadSent, ceoSent });
+  return leadSent;
+};
+
+// ─── Liberar o horário de quem confirmou a remarcação ─────────────
+// Chamado pelo fluxo-engine (action=liberar, secret obrigatório). Só apaga o
+// evento que o PRÓPRIO deal aponta, e só se ainda for futuro: um id qualquer
+// vindo de fora nunca apaga a agenda do CEO. sendUpdates 'none': a família já
+// recebeu a mensagem da remarcação no WhatsApp.
+const RE_EVENT_ID = /^[a-zA-Z0-9_-]{5,1024}$/;
+const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const liberarHorarioDoDeal = async (dealId, eventId) => {
+  if (!PRESENCA_ATIVA_NESTE_AMBIENTE) return { liberado: false, motivo: 'fora_de_producao' };
+  if (!RE_UUID.test(String(dealId || '')) || !RE_EVENT_ID.test(String(eventId || ''))) {
+    return { liberado: false, motivo: 'parametros_invalidos' };
+  }
+  const url = `${SUPABASE_URL}/rest/v1/deals?id=eq.${dealId}&deleted_at=is.null` +
+    '&select=id,google_calendar_event_id,reuniao_data&limit=1';
+  const res = await httpRequest(url, {
+    method: 'GET',
+    headers: {
+      'apikey': SUPABASE_SERVICE_KEY,
+      'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+      'Accept-Profile': SUPABASE_SCHEMA,
+    },
+  });
+  if (res.statusCode >= 400) throw new Error(`Supabase HTTP ${res.statusCode}`);
+  const deal = (JSON.parse(res.body || '[]') || [])[0];
+  if (!deal) return { liberado: false, motivo: 'deal_nao_encontrado' };
+  if (deal.google_calendar_event_id !== eventId) return { liberado: false, motivo: 'evento_nao_confere' };
+  if (!deal.reuniao_data || new Date(deal.reuniao_data).getTime() <= Date.now()) {
+    return { liberado: false, motivo: 'reuniao_passou' };
+  }
+  try {
+    await buildCalendarClient().events.delete({ calendarId: GOOGLE_CALENDAR_ID, eventId, sendUpdates: 'none' });
+  } catch (err) {
+    const status = err?.code || err?.response?.status;
+    if (status === 404 || status === 410) return { liberado: true, motivo: 'ja_removido' };
+    throw err;
+  }
+  log('INFO', 'horario_liberado', { dealId, eventId });
+  return { liberado: true };
+};
+
 // ─── Âncora da automação de SISTEMA (aba Execuções de /automacoes) ─────────
 // ID fixo semeado pela migration 20260709220205_automacoes_sistema_runs
 // (guard de CI: tests/automacao-runs-sistema.test.js compara CF ↔ migration).
@@ -1038,7 +1148,7 @@ const reconciliarEventos = async (diasAtras = 3, diasFrente = 60) => {
       if (lead.meeting_scheduled) {
         // Já marcado: garante que o deal aponta para o evento certo
         // (remarcação muda o id, e a transcrição fica no evento novo).
-        if (await resyncDealMeeting(lead.id, event)) resumo.ressincronizados++;
+        if (await resyncDealMeeting(lead.id, event, lead)) resumo.ressincronizados++;
         continue;
       }
       // CAS: se outra execução marcou no meio, não conta duas vezes.
@@ -1152,6 +1262,20 @@ functions.http('calendarWebhook', async (req, res) => {
       return res.status(500).send({ success: false, error: err.message });
     }
   }
+  // Confirmação de presença: libera o horário de quem remarcou (fluxo-engine).
+  if (action === 'liberar') {
+    if (!WEBHOOK_SECRET || req.headers['x-webhook-secret'] !== WEBHOOK_SECRET) {
+      log('WARN', 'unauthorized', { action });
+      return res.status(401).send({ success: false, error: 'unauthorized' });
+    }
+    try {
+      const r = await liberarHorarioDoDeal(req.body?.deal_id, req.body?.event_id);
+      return res.status(200).send({ success: true, action, ...r });
+    } catch (err) {
+      log('ERROR', 'liberar_failed', { error: err.message });
+      return res.status(500).send({ success: false, error: err.message });
+    }
+  }
 
   // Google Push Notification headers
   const channelId = req.headers['x-goog-channel-id'];
@@ -1221,7 +1345,7 @@ functions.http('calendarWebhook', async (req, res) => {
       // transcrição fica anexada). Silencioso e à prova de falha.
       if (lead.meeting_scheduled) {
         try {
-          const resynced = await resyncDealMeeting(lead.id, event);
+          const resynced = await resyncDealMeeting(lead.id, event, lead);
           log('INFO', resynced ? 'deal_meeting_resynced' : 'already_scheduled', {
             email: lead.email,
             eventId: event.id,

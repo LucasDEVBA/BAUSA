@@ -20,12 +20,17 @@
  *   • Chatbot de boas-vindas (./boas-vindas.js) tem as PRÓPRIAS duas travas
  *     (linha do bot `ativo` + `chatbot_boas_vindas.modo`) e responde antes do
  *     gate genérico; desligado, o caminho genérico segue idêntico ao de antes.
+ *   • Confirmação de presença da reunião (./confirmacao-presenca.js): também
+ *     com duas travas próprias (linha `confirmacao_presenca` `ativo` +
+ *     `confirmacao_presenca.modo`); o tick cria as conversas a partir dos deals
+ *     com reunião marcada e a resposta 1/2 da família é dela, antes do bot.
  */
 
 const functions = require('@google-cloud/functions-framework');
 const https = require('https');
 
 const boasVindas = require('./boas-vindas');
+const confirmacaoPresenca = require('./confirmacao-presenca');
 
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET;
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -34,6 +39,9 @@ const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 // alimentam telas) — ver memória cf-schema-public-para-engine.
 const SUPABASE_SCHEMA = 'public';
 const SEND_WHATSAPP_URL = process.env.SEND_WHATSAPP_URL;
+// calendar-webhook: libera o horário quando a família confirma a remarcação.
+// Opcional — sem ela o CEO recebe o aviso para liberar à mão.
+const CALENDAR_WEBHOOK_URL = process.env.CALENDAR_WEBHOOK_URL;
 
 const INSTAGRAM_TOKEN = process.env.INSTAGRAM_TOKEN;
 const INSTAGRAM_GRAPH = 'https://graph.instagram.com';
@@ -504,7 +512,10 @@ const enviarWhatsappBot = async ({ telefone, nome, texto, card, opcoes }) => {
     return { enviado: false, motivo: 'resposta_invalida' };
   }
   const resultado = Array.isArray(resposta.results) ? resposta.results[0] : null;
-  if (resposta.success !== true || resultado?.success === false) return { enviado: false, motivo: 'zapi_falhou' };
+  if (resposta.success !== true || resultado?.success === false) {
+    // rejeitado = a Z-API recusou de forma explícita (4xx/"error"): nada saiu.
+    return { enviado: false, motivo: 'zapi_falhou', rejeitado: resultado?.rejeitado === true };
+  }
   return { enviado: true, formato: resultado?.formato || null };
 };
 
@@ -550,6 +561,88 @@ const tentarChatbot = async (evento) => {
   }
 };
 
+// ─── Confirmação de presença da reunião (WhatsApp) ──────────────
+// Certo que NADA saiu (repetir é seguro): 503 do send-whatsapp (Z-API fora),
+// outro 4xx, ou a Z-API recusou de forma explícita. Pode ter saído (o fluxo
+// não repete): outro 5xx, resposta ilegível, ou a Z-API falhou sem recusar
+// (5xx/corpo ilegível dela — o send-whatsapp responde 200 com success:false).
+const ehEnvioIncerto = (r) =>
+  r.motivo === 'resposta_invalida' ||
+  (/^http_5\d\d$/.test(r.motivo || '') && r.motivo !== 'http_503') ||
+  (r.motivo === 'zapi_falhou' && r.rejeitado !== true);
+
+// O módulo entrega o número já com DDI; o "+" faz o send-whatsapp confiar
+// nele (sem o "+", 10–11 dígitos ganham o 55 — um celular do Peru viraria BR).
+const enviarPresenca = async (args) => {
+  const r = await enviarWhatsappBot({ ...args, telefone: `+${String(args.telefone || '').replace(/\D/g, '')}` });
+  return r.enviado ? r : { ...r, incerto: ehEnvioIncerto(r) };
+};
+
+// Follow-up 1 de quem remarcou e não agendou de novo em 48h: o MESMO template
+// do followup-scheduler (atleta + responsável, no idioma do formulário).
+const enviarFollowupPresenca = async (record) => {
+  if (!SEND_WHATSAPP_URL) return { enviado: false, repetir: false, motivo: 'sem_url' };
+  const payload = JSON.stringify({ record, messageType: 'followup_1' });
+  const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) };
+  if (WEBHOOK_SECRET) headers['x-webhook-secret'] = WEBHOOK_SECRET;
+  const r = await httpRequest(SEND_WHATSAPP_URL, { method: 'POST', headers, timeoutMs: 60000 }, payload);
+  if (r.statusCode === 503) return { enviado: false, repetir: true, motivo: 'zapi_indisponivel' };
+  if (r.statusCode >= 400) return { enviado: false, repetir: false, motivo: `http_${r.statusCode}` };
+  let resposta = {};
+  try {
+    resposta = JSON.parse(r.body || '{}');
+  } catch {
+    return { enviado: false, repetir: false, motivo: 'resposta_invalida' };
+  }
+  if (resposta.action === 'skipped') return { enviado: false, repetir: false, motivo: 'pulado' };
+  return resposta.success === true ? { enviado: true } : { enviado: false, repetir: false, motivo: 'falhou' };
+};
+
+const liberarHorarioPresenca = async ({ dealId, eventoId }) => {
+  if (!CALENDAR_WEBHOOK_URL) return { liberado: false, motivo: 'sem_url' };
+  const payload = JSON.stringify({ action: 'liberar', deal_id: dealId, event_id: eventoId });
+  const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) };
+  if (WEBHOOK_SECRET) headers['x-webhook-secret'] = WEBHOOK_SECRET;
+  const r = await httpRequest(CALENDAR_WEBHOOK_URL, { method: 'POST', headers, timeoutMs: 30000 }, payload);
+  if (r.statusCode >= 400) return { liberado: false, motivo: `http_${r.statusCode}` };
+  try {
+    const resposta = JSON.parse(r.body || '{}');
+    return { liberado: resposta.success === true && resposta.liberado === true, motivo: resposta.motivo || null };
+  } catch {
+    return { liberado: false, motivo: 'resposta_invalida' };
+  }
+};
+
+let fluxoPresenca = null;
+const presenca = () => {
+  if (!fluxoPresenca) {
+    fluxoPresenca = confirmacaoPresenca.criarPresenca({
+      repo: confirmacaoPresenca.criarRepoSupabase({ sb, obterContato, log }),
+      envio: { enviar: enviarPresenca, enviarFollowup: enviarFollowupPresenca, liberarHorario: liberarHorarioPresenca },
+      registrarEvento,
+      log,
+      env: { CEO_WHATSAPP: process.env.CEO_WHATSAPP },
+    });
+  }
+  return fluxoPresenca;
+};
+
+/** Resposta 1:1 a uma confirmação de presença aberta. Erro = segue o caminho de sempre. */
+const tentarPresenca = async (evento) => {
+  if (!BOT_NESTE_AMBIENTE) return { tratou: false };
+  if (evento.canal !== 'whatsapp' || evento.ehGrupo === true) return { tratou: false };
+  try {
+    return await presenca().processarMensagem({
+      externoId: String(evento.externoId || ''),
+      texto: String(evento.texto || ''),
+      messageId: evento.dedupeKey || null,
+    });
+  } catch (e) {
+    log('ERROR', 'presenca_entrada_falhou', { error: e.message });
+    return { tratou: false };
+  }
+};
+
 // ─── ENTRADA: um gatilho aconteceu ──────────────────────────────
 const processarEvento = async (evento) => {
   const canal = String(evento.canal || '');
@@ -561,6 +654,9 @@ const processarEvento = async (evento) => {
   // Chatbot de boas-vindas: tem travas próprias (ver boas-vindas.js). Se ele
   // assumiu a mensagem, nenhum fluxo genérico dispara em cima dela.
   if (gatilho === 'mensagem_palavra_chave') {
+    // Resposta 1/2 a uma confirmação de presença aberta é da confirmação.
+    const respostaPresenca = await tentarPresenca(evento);
+    if (respostaPresenca.tratou) return { ok: true, disparados: 0, presenca: respostaPresenca.acao };
     const bot = await tentarChatbot(evento);
     if (bot.tratou) return { ok: true, disparados: 0, chatbot: bot.acao };
   }
@@ -698,7 +794,9 @@ const processarResposta = async (evento) => {
   );
   // Conversa do chatbot de boas-vindas é respondida pelo próprio bot (na
   // entrada), nunca pelo motor genérico — que a reabriria como bloco inexistente.
-  const execucao = execucoes.find((e) => !boasVindas.ehExecucaoDoBot(e));
+  const execucao = execucoes.find(
+    (e) => !boasVindas.ehExecucaoDoBot(e) && !confirmacaoPresenca.ehExecucaoDaPresenca(e)
+  );
   if (!execucao) return { ok: true, retomadas: 0 };
 
   // CAS: só avança quem conseguir cravar o lock.
@@ -777,6 +875,7 @@ const rodarTick = async () => {
   let retomadas = 0;
   let expiradas = 0;
   let chatbotTick = 0;
+  let presencaTick = 0;
   for (const execucao of pendentes) {
     // Lembretes/abandono do chatbot têm regra própria (e as travas dele).
     if (boasVindas.ehExecucaoDoBot(execucao)) {
@@ -788,6 +887,17 @@ const rodarTick = async () => {
         log('ERROR', 'chatbot_tick_falhou', { execucao: execucao.id, error: e.message });
       }
       chatbotTick += 1;
+      continue;
+    }
+    // Confirmação de presença: passos próprios (véspera, 3h, 1h, Follow-up 1).
+    if (confirmacaoPresenca.ehExecucaoDaPresenca(execucao)) {
+      if (!BOT_NESTE_AMBIENTE) continue;
+      try {
+        await presenca().processarTick(execucao);
+      } catch (e) {
+        log('ERROR', 'presenca_tick_falhou', { execucao: execucao.id, error: e.message });
+      }
+      presencaTick += 1;
       continue;
     }
     if (execucao.status === 'aguardando_resposta') {
@@ -823,7 +933,24 @@ const rodarTick = async () => {
     );
     retomadas += 1;
   }
-  return { retomadas, expiradas, chatbot: chatbotTick, avaliadas: pendentes.length };
+  // Reuniões novas viram conversa DEPOIS de processar as vencidas: a que nasce
+  // com o passo já vencido sai no próximo tick (5 min), nunca duas vezes neste.
+  let presencaNovas = null;
+  if (BOT_NESTE_AMBIENTE) {
+    try {
+      presencaNovas = await presenca().materializar();
+    } catch (e) {
+      log('ERROR', 'presenca_materializar_falhou', { error: e.message });
+    }
+  }
+  return {
+    retomadas,
+    expiradas,
+    chatbot: chatbotTick,
+    presenca: presencaTick,
+    presenca_novas: presencaNovas?.criadas ?? 0,
+    avaliadas: pendentes.length,
+  };
 };
 
 // ─── HTTP ───────────────────────────────────────────────────────
