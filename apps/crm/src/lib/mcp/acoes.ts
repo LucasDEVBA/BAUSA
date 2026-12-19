@@ -24,6 +24,7 @@ import {
   type ResultadoFerramenta,
 } from "./comum";
 import { LINK_AGENDAMENTO } from "./leituras-operacao";
+import { JANELA_DUPLICATA_MS, LIMITE_ACOES_HORA, LIMITE_ENVIOS_HORA } from "./limites";
 import { clienteDesenhaTelas } from "./redirect-consentimento";
 import { executarComoUsuario, SessaoDelegadaErro } from "./sessao-delegada";
 import { META_SO_TELA } from "./tela";
@@ -67,10 +68,7 @@ type NomeAcao =
   | "criar_tarefa";
 
 const ACOES_ENVIO = new Set<NomeAcao>(["enviar_whatsapp", "enviar_email"]);
-const LIMITE_ACOES_HORA = 120;
-const LIMITE_ENVIOS_HORA = 30;
 const JANELA_HORA_MS = 60 * 60_000;
-const JANELA_DUPLICATA_MS = 2 * 60_000;
 const ERRO_MAX = 500;
 const MENSAGEM_MIN = 5;
 const MENSAGEM_MAX = 2000;
