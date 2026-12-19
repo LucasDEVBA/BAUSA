@@ -66,7 +66,7 @@ const dataCurta = (iso: string) =>
 const pct = (parte: number, total: number) => (total > 0 ? `${Math.round((parte / total) * 100)}%` : "—");
 
 /** *negrito* do WhatsApp → <strong> (o resto do texto sai como está). */
-function TextoWhatsapp({ texto }: { texto: string }) {
+export function TextoWhatsapp({ texto }: { texto: string }) {
   const partes = texto.split(/(\*[^*\n]+\*)/g);
   return (
     <>
@@ -519,6 +519,6 @@ function RoteiroCard({ clicaveis }: { clicaveis: boolean }) {
   );
 }
 
-function Bolha({ children }: { children: ReactNode }) {
+export function Bolha({ children }: { children: ReactNode }) {
   return <div className="rounded-xl rounded-tl-sm border border-sys-green/20 bg-sys-green/[0.06] p-3">{children}</div>;
 }

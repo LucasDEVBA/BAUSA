@@ -1,0 +1,48 @@
+{
+  "versao": "2026-12-19",
+  "origem": "Quadro do chatbot, elementos e34–e61 (18/12). A pergunta 'certeza' é nova (CEO, 19/12): a resposta 2 confirma antes de liberar o horário.",
+  "pt": {
+    "confirmacao": "Olá, *{responsavel_nome}*. Aqui é da *Bolsa Atleta USA*.\n\nAmanhã é a Reunião Estratégica Individual de *{atleta_nome}* com o nosso fundador, Leandro Ribeiro.\n\n📅 {data_reuniao}, às {hora_reuniao}h (Brasília)\n\nEsse horário foi reservado exclusivamente para a sua família. Confirme a sua presença:\n\n1 Confirmo a presença\n2 Preciso remarcar",
+    "confirmada": "✅ *Presença confirmada.*\n\nPerfeito, {responsavel_nome}. O Leandro estará com vocês em {data_reuniao}, às {hora_reuniao}h (Brasília). Recomendamos acessar 5 minutos antes.\n\nPara aproveitar melhor a conversa, vale assistir antes ao nosso vídeo institucional: youtu.be/nlY464cX1Vs\n\nAté breve!\nEquipe *Bolsa Atleta USA*",
+    "certeza": "{responsavel_nome}, antes de liberarmos o horário, confirme: você quer mesmo remarcar a Reunião Estratégica Individual de *{atleta_nome}*?\n\n📅 {data_reuniao}, às {hora_reuniao}h (Brasília)\n\n1 Manter a reunião\n2 Sim, quero remarcar",
+    "remarcar": "Claro, {responsavel_nome}. Para remarcar, escolha um novo horário na agenda do Leandro:\n\n📅 {link_agenda}\n\nO horário anterior foi liberado para outra família, então vale garantir o novo ainda hoje.",
+    "segundo_pedido": "Olá, *{responsavel_nome}*. Ainda não recebemos a confirmação da Reunião Estratégica Individual de *{atleta_nome}* com o Leandro.\n\n📅 {data_reuniao}, às {hora_reuniao}h (Brasília)\n\nPode nos confirmar a presença?\n\n1 Confirmo a presença\n2 Preciso remarcar",
+    "uma_hora": "Olá, *{responsavel_nome}*. Em 1 hora começa a Reunião Estratégica Individual de *{atleta_nome}* com o Leandro.\n\nAcesse por aqui: {link_reuniao}\n\nAté já!\nEquipe *Bolsa Atleta USA*",
+    "card_agenda": {
+      "titulo": "Reunião Estratégica Individual - Leandro Ribeiro",
+      "descricao": "Agende sua Reunião Estratégica com Leandro Ribeiro - Bolsa Atleta USA"
+    },
+    "nome_padrao": "família"
+  },
+  "en": {
+    "confirmacao": "Hello, *{responsavel_nome}*. This is *BAU Global*.\n\nTomorrow is *{atleta_nome}*'s Individual Strategic Meeting with our founder, Leandro Ribeiro.\n\n📅 {data_reuniao}, at {hora_reuniao} (Brasília time, GMT-3)\n\nThis time has been reserved exclusively for your family. Please confirm your attendance:\n\n1 I confirm\n2 I need to reschedule",
+    "confirmada": "✅ *Attendance confirmed.*\n\nThank you, {responsavel_nome}. Your meeting with Leandro is on {data_reuniao}, at {hora_reuniao} (Brasília time, GMT-3). We recommend joining 5 minutes early.\n\nTo make the most of the conversation, take a few minutes beforehand to explore our work: bolsaatletausa.com/en\n\nSee you soon!\nThe *BAU Global* team",
+    "certeza": "{responsavel_nome}, before we release this time, please confirm: do you really want to reschedule *{atleta_nome}*'s Individual Strategic Meeting?\n\n📅 {data_reuniao}, at {hora_reuniao} (Brasília time, GMT-3)\n\n1 Keep the meeting\n2 Yes, I want to reschedule",
+    "remarcar": "Of course, {responsavel_nome}. To reschedule, choose a new time on Leandro's calendar:\n\n📅 {link_agenda}\n\nYour previous time has been released to another family, so we recommend securing your new one today.",
+    "segundo_pedido": "Hello, *{responsavel_nome}*. We haven't received your confirmation yet for *{atleta_nome}*'s Individual Strategic Meeting with Leandro.\n\n📅 {data_reuniao}, at {hora_reuniao} (Brasília time, GMT-3)\n\nCould you confirm your attendance?\n\n1 I confirm\n2 I need to reschedule",
+    "uma_hora": "Hello, *{responsavel_nome}*. *{atleta_nome}*'s Individual Strategic Meeting with Leandro starts in 1 hour.\n\nJoin here: {link_reuniao}\n\nSee you soon!\nThe *BAU Global* team",
+    "card_agenda": {
+      "titulo": "Individual Strategic Meeting - Leandro Ribeiro",
+      "descricao": "Schedule your Strategic Meeting with Leandro Ribeiro - BAU Global"
+    },
+    "nome_padrao": "Parent/Guardian"
+  },
+  "es": {
+    "confirmacao": "Hola, *{responsavel_nome}*. Te escribimos de *BAU Global*.\n\nMañana es la Reunión Estratégica Individual de *{atleta_nome}* con nuestro fundador, Leandro Ribeiro.\n\n📅 {data_reuniao}, a las {hora_reuniao} (hora de Brasilia, GMT-3)\n\nEste horario fue reservado exclusivamente para tu familia. Confirma tu asistencia:\n\n1 Confirmo mi asistencia\n2 Necesito reprogramar",
+    "confirmada": "✅ *Asistencia confirmada.*\n\nGracias, {responsavel_nome}. Tu reunión con Leandro es el {data_reuniao}, a las {hora_reuniao} (hora de Brasilia, GMT-3). Te recomendamos entrar 5 minutos antes.\n\nPara aprovechar mejor la conversación, vale la pena conocer antes nuestro trabajo: bolsaatletausa.com/es\n\n¡Hasta pronto!\nEquipo *BAU Global*",
+    "certeza": "{responsavel_nome}, antes de liberar el horario, confírmanos: ¿de verdad quieres reprogramar la Reunión Estratégica Individual de *{atleta_nome}*?\n\n📅 {data_reuniao}, a las {hora_reuniao} (hora de Brasilia, GMT-3)\n\n1 Mantener la reunión\n2 Sí, quiero reprogramar",
+    "remarcar": "Claro, {responsavel_nome}. Para reprogramar, elige un nuevo horario en la agenda de Leandro:\n\n📅 {link_agenda}\n\nTu horario anterior quedó libre para otra familia, así que te recomendamos asegurar el nuevo hoy mismo.",
+    "segundo_pedido": "Hola, *{responsavel_nome}*. Aún no recibimos la confirmación de la Reunión Estratégica Individual de *{atleta_nome}* con Leandro.\n\n📅 {data_reuniao}, a las {hora_reuniao} (hora de Brasilia, GMT-3)\n\n¿Nos confirmas tu asistencia?\n\n1 Confirmo mi asistencia\n2 Necesito reprogramar",
+    "uma_hora": "Hola, *{responsavel_nome}*. En 1 hora empieza la Reunión Estratégica Individual de *{atleta_nome}* con Leandro.\n\nEntra por aquí: {link_reuniao}\n\n¡Hasta pronto!\nEquipo *BAU Global*",
+    "card_agenda": {
+      "titulo": "Reunión Estratégica Individual - Leandro Ribeiro",
+      "descricao": "Agenda tu Reunión Estratégica con Leandro Ribeiro - BAU Global"
+    },
+    "nome_padrao": "Familia"
+  },
+  "ceo": {
+    "remarcada": "🔔 *Reunião remarcada*\n*Atleta:* {atleta_nome}\n*Responsável:* {responsavel_nome}\n*Horário liberado:* {data_reuniao}, {hora_reuniao}h",
+    "remarcada_sem_liberar": "⚠️ Não consegui liberar o horário na agenda. Libere manualmente.",
+    "sem_confirmacao": "🔔 *Reunião sem confirmação*\n*Atleta:* {atleta_nome}\n*Responsável:* {responsavel_nome}\n*Hoje:* {hora_reuniao}h"
+  }
+}

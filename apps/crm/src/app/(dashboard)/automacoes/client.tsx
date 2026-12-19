@@ -50,6 +50,8 @@ import type { AgentResumo } from "@/types/agent";
 import { BuilderScreen } from "@/components/automacoes/BuilderScreen";
 import { ChatbotBoasVindasPanel } from "@/components/automacoes/ChatbotBoasVindasPanel";
 import type { ChatbotPainel } from "@/lib/chatbot-boas-vindas-shared";
+import { ConfirmacaoPresencaPanel } from "@/components/automacoes/ConfirmacaoPresencaPanel";
+import type { PresencaPainel } from "@/lib/confirmacao-presenca-shared";
 import {
   FIELD_CLASS,
   SECTION_LABEL,
@@ -139,6 +141,7 @@ export function AutomacoesClient({
   cacCfg,
   npsCfg,
   chatbot,
+  presenca,
   agora,
 }: {
   automacoes: AutomacaoComStats[];
@@ -158,6 +161,8 @@ export function AutomacoesClient({
   npsCfg: NpsMensagemCfg | null;
   /** Aba Chatbot: bot de boas-vindas do WhatsApp (travas + funil + conversas). */
   chatbot: ChatbotPainel;
+  /** Aba Chatbot: confirmação de presença da Reunião Estratégica. */
+  presenca: PresencaPainel;
   agora: number;
 }) {
   const router = useRouter();
@@ -281,7 +286,12 @@ export function AutomacoesClient({
         ariaLabel="Visões de automações"
       />
 
-      {activeTab === "chatbot" && <ChatbotBoasVindasPanel painel={chatbot} />}
+      {activeTab === "chatbot" && (
+        <div className="space-y-6">
+          <ChatbotBoasVindasPanel painel={chatbot} />
+          <ConfirmacaoPresencaPanel painel={presenca} />
+        </div>
+      )}
 
       {activeTab === "execucoes" && (
         <ExecucoesView

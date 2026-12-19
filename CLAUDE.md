@@ -127,7 +127,7 @@ Todas as funções: **Gen2**, **Node.js 22**, **us-central1**, **256Mi**, **--al
 | `functions/meta-capi/` | `meta-capi` | `meta-capi-uat` | Cloud Scheduler (a cada 30 min, min 10/40) | **API de Conversões do Meta**: manda o evento `LeadQualificado` ao Pixel para cada cadastro **QUENTE/MORNO** qualificado nos últimos ~7 dias (o Meta recusa evento de site mais velho). Valor QUENTE=300 / MORNO=100 BRL. CAS em `form_submissions.meta_capi_lq_sent_at` (marca antes de enviar; falha volta à fila, teto 5 tentativas em `meta_capi_lq_tentativas`), dedup no Meta por `event_id=lq_<id>`. **Só dados do RESPONSÁVEL** (e-mail/telefone/nome/cidade/UF/CEP/país com SHA-256 + `_fbp`/`_fbc`/IP/navegador sem hash) — **nunca do atleta (menor)**. Sinais capturados no envio do form (`meta_fbp`, `meta_fbc`, `ip_address` via `/api/client-context`). **Duas travas:** sem `META_PIXEL_ID`+`META_CAPI_TOKEN` não envia nada (heartbeat `configurado=false`); fora de PRD só envia com `META_TEST_EVENT_CODE`. Heartbeat `meta_capi_last_tick_at` + check `meta_capi_frescor`. `{dry_run:true}` monta sem enviar. Guard CI: `tests/meta-capi-invariants.test.js`. **Config manual** (token gerado no Gerenciador de Eventos). |
 | `functions/billing-reminders/` | `billing-reminders` | `billing-reminders-uat` | Cloud Scheduler (diário 09:00 BRT) | Régua de cobrança (D-3 a D+15) sobre `parcelas` previsto/atrasado de contrato ativo. 1 marco por parcela/tick, CAS por coluna `regua_<marco>_at` (idempotente). **NÃO é outreach de lead** — não usa classe Gemini; elegibilidade = parcela em aberto + contrato ativo + marco não enviado. Texto editável em `regua_mensagens`. Envia via `send-whatsapp` (custom) + `send-messages` (customEmail); notifica CEO no D+7/D+15. Guard CI: `tests/billing-reminders-invariants.test.js`. **Nasce pausada.** |
 | `functions/calendar-lead-events/` | `calendar-lead-events` | `calendar-lead-events-uat` | HTTP POST (Engine, `x-webhook-secret` obrigatório) | **Read-only** (`calendar.readonly`): lista os eventos do Calendar do CEO que casam com UM lead (attendee por e-mail OU telefone tail-10 na descrição — mesmo matching do `calendar-webhook`), janela −180d/+120d, flag `temTranscricaoAnexada`. Usado pela UI de **relink** da aba Reunião (`reunioes-relink.ts`): CEO enxerga todas as reuniões do lead e religa o deal ao evento correto pós-remarcação. Env vars Google = **config manual pós-1º deploy** (copiar da `calendar-webhook`). Engine: `CALENDAR_LEAD_EVENTS_URL` no Vercel. |
-| `functions/fluxo-engine/` | `fluxo-engine` | `fluxo-engine-uat` | HTTP POST (borda: `zapi-inbox`/`instagram-webhook`) + Cloud Scheduler (1x/hora) | Motor dos **Fluxos** (`/fluxos` — o "ManyChat próprio"). Canal-agnóstico: o mesmo fluxo roda WhatsApp e Instagram. Casa o gatilho, cria/retoma execução com CAS (`lock_until` + `UNIQUE(fluxo_id, contato_id, dedupe_key)`), executa a cadeia de blocos e grava tudo em `fluxo_eventos` (fonte única das métricas). **Duas travas independentes de envio:** (1) `CANAIS_ENVIO` derivado da presença das env vars — sem `INSTAGRAM_TOKEN` o canal IG não envia; (2) gate `fluxos_escopo` em `configuracoes_sistema` (`desligado`/`lista`/`global`), **fail-closed** — erro de leitura = desligado. Guard CI: `tests/fluxo-engine-invariants.test.js`. **Também roda o chatbot de boas-vindas do WhatsApp** (`boas-vindas.js`, controlado na aba Automações → Chatbot) — ver bloco "Chatbot de boas-vindas" abaixo |
+| `functions/fluxo-engine/` | `fluxo-engine` | `fluxo-engine-uat` | HTTP POST (borda: `zapi-inbox`/`instagram-webhook`) + Cloud Scheduler (1x/hora) | Motor dos **Fluxos** (`/fluxos` — o "ManyChat próprio"). Canal-agnóstico: o mesmo fluxo roda WhatsApp e Instagram. Casa o gatilho, cria/retoma execução com CAS (`lock_until` + `UNIQUE(fluxo_id, contato_id, dedupe_key)`), executa a cadeia de blocos e grava tudo em `fluxo_eventos` (fonte única das métricas). **Duas travas independentes de envio:** (1) `CANAIS_ENVIO` derivado da presença das env vars — sem `INSTAGRAM_TOKEN` o canal IG não envia; (2) gate `fluxos_escopo` em `configuracoes_sistema` (`desligado`/`lista`/`global`), **fail-closed** — erro de leitura = desligado. Guard CI: `tests/fluxo-engine-invariants.test.js`. **Também roda o chatbot de boas-vindas do WhatsApp** (`boas-vindas.js`, controlado na aba Automações → Chatbot) — ver bloco "Chatbot de boas-vindas" abaixo — **e a confirmação de presença da reunião** (`confirmacao-presenca.js`, mesma aba) — ver bloco "Confirmação de presença" abaixo |
 | `functions/instagram-webhook/` | `instagram-webhook` | `instagram-webhook-uat` | Webhook Meta (GET handshake + POST assinado) | Borda de entrada do Instagram. **Público por exigência da Meta** (não pode ter secret na URL) — a assinatura **HMAC SHA-256 sobre o corpo CRU** (`req.rawBody`, `timingSafeEqual`) é a única prova de origem, **fail-closed sem `INSTAGRAM_APP_SECRET`**. Traduz comentário/DM/story/menção em evento e repassa ao `fluxo-engine`. **Nunca envia mensagem** (quem envia é a engine, que tem os dois gates). Ignora eventos da própria conta (anti-loop). Guard CI: `tests/instagram-webhook-invariants.test.js` |
 
 **Auth entre serviços:** header `x-webhook-secret` em todos os webhooks.
@@ -492,7 +492,8 @@ Job CI **`Scheduler Eligibility Invariants`** (`tests/scheduler-eligibility.test
 - `RESEND_API_KEY` + `BREVO_API_KEY` + `FROM_EMAIL` + `INTERNAL_EMAIL` + `LOGO_URL` — send-messages
 - `SEND_WHATSAPP_URL` + `SYNC_LEADS_URL` — process-pending, process-followup, calendar-webhook
 - `GOOGLE_CALENDAR_ID` + `SERVICE_ACCOUNT_EMAIL` + `SERVICE_ACCOUNT_PRIVATE_KEY` — process-followup, calendar-webhook, renew-calendar-watch, meeting-transcripts (+ `GEMINI_API_KEY` opcional p/ resumo)
-- `CEO_WHATSAPP` — calendar-webhook (notificação ao CEO); fluxo-engine (**opcional** — aviso de handoff do chatbot de boas-vindas no WhatsApp do CEO; sem ela o aviso fica só no sino do Engine)
+- `CEO_WHATSAPP` — calendar-webhook (notificação ao CEO); fluxo-engine (**opcional** — aviso de handoff do chatbot de boas-vindas e avisos "Reunião remarcada"/"sem confirmação" da confirmação de presença no WhatsApp do CEO; sem ela o aviso fica só no sino do Engine)
+- `CALENDAR_WEBHOOK_URL` — fluxo-engine (**opcional, config manual**: URL da CF `calendar-webhook` do ambiente). A confirmação de presença chama `action=liberar` nela para apagar o evento de quem remarcou; sem ela o horário não é liberado e o CEO recebe "Libere manualmente"
 - `CALENDAR_WEBHOOK_URL` — renew-calendar-watch (URL do webhook para registrar no Google)
 - `FLUXO_ENGINE_URL` — zapi-inbox, instagram-webhook (borda → motor de fluxos)
 - `META_PIXEL_ID` + `META_CAPI_TOKEN` (+ `META_TEST_EVENT_CODE` para validar, `META_GRAPH_VERSION` opcional) — meta-capi. **Config manual.** O token é o da API de Conversões gerado no Gerenciador de Eventos (Pixel → Configurações), **diferente** do `META_ACCESS_TOKEN` (ads_read) do sync-meta-spend. Em UAT o `META_TEST_EVENT_CODE` é obrigatório (sem ele a CF recusa enviar).
@@ -562,6 +563,7 @@ O BAUSA Engine é a plataforma de operações usada pelo CEO/Head. Compartilha o
 | ✅ **Plataforma de Agents (UI)** | Tabela `agents` (capacidades: conversa/automacao/analise/chatbot_autonomo; prompt 10-4000; RLS ceo+head select, ceo write), CRUD em `/agents` ("Seus agents"), 4 integrações com fallback garantido: copiloto de conversa selecionável, análise sob demanda (CEO), `agent_id` em `ia_prompt`/`ia_condicao` (prompt inline continua OBRIGATÓRIO = fallback), agent por conversa no chatbot autônomo (**substitui SÓ a persona — critério de segurança global intocável**). Guard `tests/agents-invariants.test.js` | Implementado 2026-07-20 (PRs #283, #287) |
 | ✅ **Fluxos — o "ManyChat próprio"** | `/fluxos`: motor canal-agnóstico (11 gatilhos × 12 tipos de bloco), builder de perguntas encadeadas, métricas derivadas de `fluxo_eventos` (append-only), sugestão/diagnóstico por IA, agents plugáveis. CFs `fluxo-engine` + `instagram-webhook`; entrada WhatsApp pelo `zapi-inbox`. **Métrica-rei = captura** (o ManyChat deles tinha 213 disparos e 0 capturas). WhatsApp ativo; Instagram atrás do App Review. Guards `tests/fluxo-engine-invariants.test.js` + `tests/instagram-webhook-invariants.test.js` | Implementado 2026-08-13 (PRs #326–#329) |
 | ✅ **Chatbot de boas-vindas WhatsApp** | Aba Automações → Chatbot: bot PT/EN/ES até a Avaliação Estratégica, funil (entrou → perfil → clique → preencheu → aprovado), links wa.me por origem×idioma. Nasce DESLIGADO (2 travas próprias). Guard `tests/chatbot-boas-vindas-invariants.test.js` | Implementado 2026-12-11 (develop) |
+| ✅ **Confirmação de presença da reunião** | Aba Automações → Chatbot: véspera/2º pedido/link 1h antes, "quer mesmo remarcar?", libera o horário no Calendar, avisos ao CEO, Follow-up 1 de quem não reagendou. Nasce DESLIGADA (2 travas próprias). Guard `tests/confirmacao-presenca-invariants.test.js` | Implementado 2026-12-19 (develop) |
 | 🔜 **CAC Meta API** | Custo de Aquisição via Meta Marketing API | Planejado (ver `docs/IMPROVEMENTS.md`) |
 | 🔜 **next/image** | Migrar `<img>` para `next/image` (Core Web Vitals) | Planejado |
 
@@ -641,6 +643,40 @@ O BAUSA Engine é a plataforma de operações usada pelo CEO/Head. Compartilha o
 > 3 CFs (zapi-inbox antigo grava o toque como `other` e o bot o ignora). Botões da Z-API são
 > instáveis — se a lista quebrar numa atualização do WhatsApp, desligar a chave.
 > Guard: `tests/chatbot-opcoes-clicaveis.test.js`.
+
+> 📅 **Confirmação de presença da Reunião Estratégica (2026-12-19)** — quadro do
+> chatbot (e34–e61) + decisões do CEO de 19/12. Mora no `fluxo-engine`
+> (`confirmacao-presenca.js`, textos PT/EN/ES em `confirmacao-presenca-textos.json`,
+> cópia idêntica em `apps/crm/src/lib/` travada por teste). O tick (5 min) cria UMA
+> conversa por reunião (`dedupe_key = confirmacao:<deal>:<evento>@<horário>` — o mesmo
+> evento arrastado para outro horário é outra reunião) a partir dos
+> deals em `reuniao_marcada` nas próximas 26h. Véspera (24h antes): "1 Confirmo /
+> 2 Preciso remarcar" → "1" confirma; "2" pergunta **"quer mesmo remarcar?"** antes
+> de liberar → "2" manda o card da agenda (link curto por lead), **apaga o evento**
+> na agenda do CEO (`calendar-webhook` `action=liberar`, só o evento do próprio
+> deal, só futuro, `sendUpdates:'none'`) e avisa o CEO; sem novo agendamento em 48h
+> sai o **Follow-up 1** (mesmo template do scheduler, respeita o toggle
+> `followup_1`). 3h antes: 2º pedido só para quem não respondeu. 1h antes: link da
+> reunião (premium `meet-strategy-*`; nunca o link do Calendar) + "Reunião sem
+> confirmação" ao CEO. Agendou com < 24h → só o aviso de 1h. Envia **24/7**.
+> **Duas travas próprias**, nascem desligadas, fail-closed: linha em `fluxos`
+> (`gatilho = 'confirmacao_presenca'`) `ativo` + `confirmacao_presenca.modo`
+> (`desligado` | `teste` = só `testadores` | `global`). Independe do `fluxos_escopo`.
+> Só roda com `SUPABASE_SCHEMA=public` (mesmo `BOT_NESTE_AMBIENTE` do bot). Status
+> no deal: `deals.reuniao_confirmacao` (pendente/confirmada/remarcada/sem_resposta)
+> vale só para `reuniao_confirmacao_evento` (`<evento>@<horário>`, ou `inicio:<horário>`);
+> o Engine mostra o selo na aba Reunião.
+> Deal mudou de evento/etapa → a conversa antiga encerra calada. Novo agendamento de
+> quem remarcou: o resync do `calendar-webhook` (CAS no evento antigo) consome o
+> status e manda a "Reunião confirmada" de novo. Envio ambíguo (timeout, 5xx ≠ 503,
+> Z-API falhou sem recusar) conta como enviado — nunca duplica. **Leitura da resposta
+> fail-safe:** "1" e o "2" da certeza só valem com frase curta de vocabulário fechado e
+> sem negação; na dúvida a mensagem fica com a equipe na caixa do WhatsApp. Resposta à
+> pergunta que já mudou (2 mensagens seguidas) e reentrega da Z-API (mesmo id) não
+> contam. Número com "+" mantém o DDI do lead (cura do 55 só para quem declarou BR,
+> lista de DDDs igual à do `send-whatsapp`). Follow-up pendente expira 24h depois da
+> hora. O `chatbot-autonomo` não responde o "1"/"2" de quem está numa confirmação
+> aberta. Guard: `tests/confirmacao-presenca-invariants.test.js`.
 
 > ⚠️ **Etapas e colunas do pipeline (T2/T10/T20/T21, migrations `*_status_deal_plano_escolhido`,
 > `*_plano_escolhido_ordem_board_retrocesso`, `*_deals_next_action_meta`).**
