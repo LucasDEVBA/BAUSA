@@ -57,10 +57,14 @@ export const IDIOMAS_CHATBOT: IdiomaChatbot[] = ["pt", "en", "es"];
 export const ROTULO_IDIOMA: Record<IdiomaChatbot, string> = { pt: "Português", en: "Inglês", es: "Espanhol" };
 export const BANDEIRA_IDIOMA: Record<IdiomaChatbot, string> = { pt: "🇧🇷", en: "🇺🇸", es: "🇪🇸" };
 
-export type PerfilChatbot = "pai" | "atleta" | "saber_mais";
+// "saber_mais" só existe nas conversas de antes de 18/12 (a opção virou "Tenho uma dúvida").
+export const PERFIS_CHATBOT = ["pai", "atleta", "coach", "duvida", "saber_mais"] as const;
+export type PerfilChatbot = (typeof PERFIS_CHATBOT)[number];
 export const ROTULO_PERFIL: Record<PerfilChatbot, string> = {
   pai: "Pai/mãe",
   atleta: "Atleta",
+  coach: "Coach/instituição",
+  duvida: "Tinha uma dúvida",
   saber_mais: "Quer saber mais",
 };
 
@@ -78,15 +82,22 @@ interface TextosIdioma {
   opcoes_perfil: string[];
   m3_pai: string;
   m3_atleta: string;
-  m3_saber_mais: string;
+  m3_depois: string;
+  m3_coach: string;
   card_titulo: string;
   card_descricao: string;
+  m8: string;
+  opcoes_duvidas: string[];
+  lista_duvidas_rotulos: RotulosLista;
+  m8_respostas: string[];
+  m8_depois: string;
   m4_antes: string;
   m4_depois: string;
   opcoes_m4: string[];
   m5_antes: string;
   m5_depois: string;
-  m6: string;
+  m6_antes: string;
+  m6_depois: string;
   m7: string;
   m9: string;
   m10: string;
@@ -99,6 +110,7 @@ interface RotulosLista {
 }
 
 const T = TEXTOS as unknown as {
+  links_avaliacao: Record<IdiomaChatbot, string>;
   m1: string;
   opcoes_idioma: string[];
   lista_idioma: RotulosLista;
@@ -108,8 +120,12 @@ const T = TEXTOS as unknown as {
   entradas: Record<Exclude<OrigemChatbot, "espontaneo">, Record<IdiomaChatbot, string>>;
 };
 
-export const LINK_CARD_EXEMPLO = "bolsaatletausa.com/l/…";
+/** Links fixos da Avaliação Estratégica (encurtador do Engine), um por idioma. */
+export const LINKS_AVALIACAO: Record<IdiomaChatbot, string> = T.links_avaliacao;
+/** Slugs desses links em links_curtos (a parte depois do domínio). */
+export const SLUGS_AVALIACAO: string[] = IDIOMAS_CHATBOT.map((i) => new URL(LINKS_AVALIACAO[i]).pathname.slice(1));
 
+const semProtocolo = (url: string) => url.replace(/^https?:\/\//, "");
 const opcoes = (lista: string[]) => lista.map((o, i) => `${i + 1} ${o}`).join("\n");
 
 export interface MensagemRoteiro {
@@ -127,12 +143,13 @@ export interface MensagemRoteiro {
 export function roteiroDoIdioma(idioma: IdiomaChatbot): MensagemRoteiro[] {
   const t = T[idioma];
   const card = { titulo: t.card_titulo, descricao: t.card_descricao };
-  const m2 = idioma === "pt" && t.m2_apos_m1 ? t.m2_apos_m1 : t.m2_direto;
+  const link = semProtocolo(LINKS_AVALIACAO[idioma]);
+  const comLink = (antes: string, depois: string) => `${antes}\n\n${link}\n\n${depois}`;
   const lista: MensagemRoteiro[] = [];
   if (idioma === "pt") {
     lista.push({
       codigo: "M1",
-      quando: "Primeira mensagem sem idioma claro (ex.: só um emoji)",
+      quando: "Número de fora do Brasil que chega sem link de entrada (é a única mensagem trilíngue)",
       texto: `${T.m1}\n\n${opcoes(T.opcoes_idioma)}`,
       lista: T.lista_idioma.botao,
     });
@@ -140,31 +157,60 @@ export function roteiroDoIdioma(idioma: IdiomaChatbot): MensagemRoteiro[] {
   lista.push(
     {
       codigo: "M2",
-      quando: idioma === "pt" ? "Idioma escolhido no M1 (sem o M1, abre com as boas-vindas)" : "Primeira mensagem em " + ROTULO_IDIOMA[idioma].toLowerCase() + " ou escolha no M1",
-      texto: `${idioma === "pt" ? m2 : t.m2_direto}\n\n${opcoes(t.opcoes_perfil)}`,
+      quando:
+        idioma === "pt"
+          ? "Número +55 ou link de entrada em português. Depois do M1, começa com “Perfeito.” no lugar das boas-vindas"
+          : `Link de entrada em ${ROTULO_IDIOMA[idioma].toLowerCase()} ou escolha no M1`,
+      texto: `${t.m2_direto}\n\n${opcoes(t.opcoes_perfil)}`,
       lista: t.lista.botao,
     },
-    { codigo: "M3 · pai/mãe", quando: "Respondeu 1", texto: t.m3_pai, card },
-    { codigo: "M3 · atleta", quando: "Respondeu 2", texto: t.m3_atleta, card },
-    { codigo: "M3 · saber mais", quando: "Respondeu 3", texto: t.m3_saber_mais, card },
+    { codigo: "M3 · pai/mãe", quando: "Respondeu 1", texto: comLink(t.m3_pai, t.m3_depois), card },
+    { codigo: "M3 · atleta", quando: "Respondeu 2", texto: comLink(t.m3_atleta, t.m3_depois), card },
+    {
+      codigo: "M3 · coach",
+      quando: "Respondeu 3. Sem card e sem lembretes: o bot encerra a conversa",
+      texto: t.m3_coach,
+    },
+    {
+      codigo: "M8",
+      quando: "Respondeu 4, “Tenho uma dúvida” no M4 ou 1 depois de qualquer card",
+      texto: `${t.m8}\n\n${opcoes(t.opcoes_duvidas)}`,
+      lista: t.lista_duvidas_rotulos.botao,
+    },
+    ...t.m8_respostas.map((resposta, i) => ({
+      codigo: `M8 · ${i + 1}`,
+      quando: `Escolheu “${t.opcoes_duvidas[i]}”`,
+      texto: comLink(resposta, t.m8_depois),
+      card,
+    })),
     {
       codigo: "M4",
-      quando: "24h depois do card, se ainda não preencheu",
-      texto: `${t.m4_antes}\n\n${LINK_CARD_EXEMPLO}\n\n${t.m4_depois}\n${opcoes(t.opcoes_m4)}`,
+      quando: "24h depois do último card, se ainda não preencheu. Só sai das 9h às 20h (Brasília)",
+      texto: comLink(t.m4_antes, `${t.m4_depois}\n${opcoes(t.opcoes_m4)}`),
       card,
       lista: t.lista.botao,
       notaLista: "Com as opções clicáveis, sai em duas mensagens: primeiro o card, depois a pergunta com a lista.",
     },
     {
       codigo: "M5",
-      quando: "3 dias depois do M4, sem resposta e sem preencher — última mensagem",
-      texto: `${t.m5_antes}\n\n${LINK_CARD_EXEMPLO}\n\n${t.m5_depois}`,
+      quando: "3 dias depois do M4, sem preencher. Último lembrete, também só das 9h às 20h",
+      texto: comLink(t.m5_antes, t.m5_depois),
       card,
     },
-    { codigo: "M6", quando: "Pediu atendente, tem dúvida, ou respondeu depois do fim — a equipe é avisada", texto: t.m6 },
-    { codigo: "M7", quando: "Respondeu “agora não” no M4 — entra na nutrição", texto: t.m7 },
-    { codigo: "M9", quando: "Respondeu fora das opções (na 2ª vez, vira M6)", texto: `${t.m9}\n\n1 …\n2 …`, lista: t.lista.botao },
-    { codigo: "M10", quando: "Escreveu SAIR / STOP / SALIR — nunca mais recebe", texto: t.m10 },
+    {
+      codigo: "M6",
+      quando: "Pediu atendente, mandou áudio/foto ou errou as opções pela 3ª vez. Automático: ninguém da equipe é chamado",
+      texto: comLink(t.m6_antes, t.m6_depois),
+      card,
+    },
+    { codigo: "M7", quando: "Respondeu “agora não” no M4. Entra na nutrição e não recebe mais lembretes", texto: t.m7 },
+    {
+      codigo: "M9",
+      quando: "Respondeu fora das opções. Na 2ª vez mostra o M8; na 3ª, o M6 e encerra",
+      texto: `${t.m9}\n\n1 …\n2 …`,
+      lista: t.lista.botao,
+    },
+    { codigo: "M10", quando: "Escreveu SAIR / STOP / SALIR. Nunca mais recebe", texto: t.m10 },
   );
   return lista;
 }
@@ -205,6 +251,10 @@ export interface ConversaChatbot {
   idioma: IdiomaChatbot | null;
   perfil: PerfilChatbot | null;
   origem: OrigemChatbot | null;
+  /** Pediu para falar com alguém (recebeu o M6) — ou foi passada à equipe antes de 18/12. */
+  pediuAtendimento: boolean;
+  /** Abriu o M8 (dúvidas frequentes) ao menos uma vez. */
+  abriuDuvidas: boolean;
   etapa: string | null;
   status: StatusConversa;
   motivoFim: string | null;
@@ -217,10 +267,13 @@ export interface ConversaChatbot {
 export interface FunilChatbot {
   entraram: number;
   escolheramPerfil: number;
-  clicaram: number;
+  /** Cliques nos 3 links fixos da avaliação desde que foram criados (contador; inclui testes e repetições). */
+  cliquesLink: number;
   preencheram: number;
   aprovados: number;
   pediramAtendimento: number;
+  abriramDuvidas: number;
+  coaches: number;
   agoraNao: number;
   sairam: number;
   semResposta: number;
@@ -242,10 +295,12 @@ export interface ChatbotPainel {
 export const FUNIL_VAZIO: FunilChatbot = {
   entraram: 0,
   escolheramPerfil: 0,
-  clicaram: 0,
+  cliquesLink: 0,
   preencheram: 0,
   aprovados: 0,
   pediramAtendimento: 0,
+  abriramDuvidas: 0,
+  coaches: 0,
   agoraNao: 0,
   sairam: 0,
   semResposta: 0,
@@ -264,6 +319,8 @@ const MOTIVO_FIM: Record<string, string> = {
   agora_nao: "Disse “agora não”",
   sem_resposta: "Parou de responder",
   sair: "Pediu para sair",
+  coach: "Coach/instituição: recebeu o e-mail do fundador",
+  fora_das_opcoes: "Errou as opções 3 vezes (recebeu o M6)",
   handoff: "Passou para a equipe",
   equipe_assumiu: "A equipe assumiu",
   atrasado: "Lembrete perdeu a hora",
@@ -275,13 +332,15 @@ const MOTIVO_FIM: Record<string, string> = {
 const ETAPA: Record<string, string> = {
   idioma: "Escolhendo o idioma",
   perfil: "Escolhendo o perfil",
+  duvidas: "Vendo as dúvidas frequentes",
   card_enviado: "Recebeu o link da avaliação",
   lembrete_24h: "Recebeu o lembrete de 24h",
 };
 
 export function descreverConversa(c: ConversaChatbot): { rotulo: string; tom: "green" | "orange" | "red" | "blue" | "neutral" } {
   if (c.preencheu || c.motivoFim === "virou_lead") return { rotulo: "Preencheu a avaliação", tom: "green" };
-  if (c.status === "handoff") return { rotulo: "Precisa da equipe", tom: "orange" };
+  // Só conversas de antes de 18/12: hoje o bot é 100% automático.
+  if (c.status === "handoff") return { rotulo: "Passou para a equipe", tom: "orange" };
   if (c.status === "erro") {
     const rotulo =
       c.motivoFim === "nao_comecou" ? "Não chegou a começar"

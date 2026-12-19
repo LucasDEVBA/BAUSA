@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ClipboardList,
   Copy,
-  Hand,
   Link2,
   List,
   MessageCircle,
@@ -26,6 +25,7 @@ import { salvarChatbotBoasVindas } from "@/lib/actions/chatbot-boas-vindas";
 import {
   BANDEIRA_IDIOMA,
   IDIOMAS_CHATBOT,
+  LINKS_AVALIACAO,
   MODOS_CHATBOT,
   ROTULO_IDIOMA,
   ROTULO_MODO,
@@ -173,9 +173,10 @@ function ControleCard({ painel }: { painel: ChatbotPainel }) {
         </Badge>
       </div>
       <p className="text-xs text-muted-foreground">
-        Recebe quem chega pelo WhatsApp e ainda não é lead: pergunta o idioma e o perfil, manda a Avaliação Estratégica e
-        lembra em 24h e 3 dias. Quem já preencheu o formulário, é família ou falou com a equipe nos últimos 30 dias
-        nunca entra — e quem preenche no meio do caminho sai na hora.
+        Recebe quem chega pelo WhatsApp e ainda não é lead: fala no idioma da pessoa, pergunta quem ela é, manda a
+        Avaliação Estratégica, responde as dúvidas mais comuns e lembra em 24h e 3 dias (lembrete só das 9h às 20h). É
+        100% automático: ninguém da equipe é chamado. Quem já preencheu o formulário, é família ou falou com a equipe nos
+        últimos 30 dias nunca entra — e quem preenche no meio do caminho sai na hora.
       </p>
 
       <div role="group" aria-label="Estado do chatbot" className="flex flex-wrap gap-1.5">
@@ -219,7 +220,7 @@ function ControleCard({ painel }: { painel: ChatbotPainel }) {
             />
             <span>
               <strong className="text-foreground">Prazos acelerados no teste</strong> — o lembrete de 24h sai em ~5 min e o
-              de 3 dias em ~10 min, para ver o fluxo inteiro sem esperar.
+              de 3 dias em ~10 min, a qualquer hora, para ver o fluxo inteiro sem esperar.
             </span>
           </label>
           <p className="text-[11px] text-label-tertiary">
@@ -276,7 +277,9 @@ function ControleCard({ painel }: { painel: ChatbotPainel }) {
 function FunilCard({ painel }: { painel: ChatbotPainel }) {
   const f = painel.funil;
   const linhaPequena: Array<[string, number]> = [
-    ["Pediram atendimento", f.pediramAtendimento],
+    ["Abriram as dúvidas", f.abriramDuvidas],
+    ["Pediram atendente (receberam o M6)", f.pediramAtendimento],
+    ["Coaches/instituições", f.coaches],
     ["Disseram “agora não”", f.agoraNao],
     ["Pararam de responder", f.semResposta],
     ["Pediram para sair", f.sairam],
@@ -296,9 +299,9 @@ function FunilCard({ painel }: { painel: ChatbotPainel }) {
           accent="brand"
         />
         <StatCard
-          label="Clicaram no link"
-          value={f.clicaram}
-          context={pct(f.clicaram, f.escolheramPerfil)}
+          label="Cliques no link"
+          value={f.cliquesLink}
+          context="Total desde a criação, com testes"
           icon={MousePointerClick}
           accent="purple"
         />
@@ -345,7 +348,6 @@ function FunilCard({ painel }: { painel: ChatbotPainel }) {
 
 // ─── Conversas ───────────────────────────────────────────────────────────
 function ConversasCard({ conversas }: { conversas: ConversaChatbot[] }) {
-  const precisam = conversas.filter((c) => c.status === "handoff");
   return (
     <Card className="space-y-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -354,13 +356,6 @@ function ConversasCard({ conversas }: { conversas: ConversaChatbot[] }) {
           Abrir o WhatsApp do Engine
         </Link>
       </div>
-      {precisam.length > 0 ? (
-        <p className="flex items-start gap-1.5 rounded-lg border border-sys-orange/20 bg-sys-orange/10 p-2.5 text-[11px] text-sys-orange">
-          <Hand className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-          {precisam.length === 1 ? "1 pessoa pediu" : `${precisam.length} pessoas pediram`} atendimento da equipe — o bot
-          parou de responder e avisou você.
-        </p>
-      ) : null}
       {conversas.length === 0 ? (
         <p className="text-xs text-muted-foreground">Nenhuma conversa ainda. Quando o bot estiver ligado, elas aparecem aqui.</p>
       ) : (
@@ -487,7 +482,8 @@ function RoteiroCard({ clicaveis }: { clicaveis: boolean }) {
       </div>
       <p className="text-[11px] text-label-tertiary">
         Textos validados no quadro do fluxo. Para mudar alguma mensagem, peça a alteração — ela passa pelos testes antes
-        de ir ao ar.
+        de ir ao ar. O card leva sempre ao link fixo do idioma:{" "}
+        <span className="break-all text-muted-foreground">{LINKS_AVALIACAO[idioma].replace(/^https?:\/\//, "")}</span>.
       </p>
       <ol className="grid gap-3 lg:grid-cols-2">
         {roteiro.map((m) => (
