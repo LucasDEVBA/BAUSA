@@ -60,8 +60,8 @@ const ParentVideoCard = ({ testimonial, isPlaying, onPlay, onClose }: ParentVide
   const videoLabel = `${t("landing.testimonials.videoTitle")} ${testimonial.familyName}`;
 
   return (
-    <article className="ba-glass w-[212px] rounded-[26px] p-1.5 transition-transform duration-700 [transition-timing-function:var(--ba-ease)] hover:-translate-y-1.5 sm:w-[260px] sm:rounded-[32px] sm:p-2 md:w-[320px]">
-      <div className="relative aspect-[9/16] overflow-hidden rounded-[20px] bg-[var(--ba-navy-2)] sm:rounded-[24px]">
+    <article className="ba-glass w-[184px] rounded-[20px] p-1.5 transition-transform duration-700 [transition-timing-function:var(--ba-ease)] hover:-translate-y-1.5 sm:w-[232px] sm:rounded-[22px]">
+      <div className="relative aspect-[9/16] overflow-hidden rounded-[15px] bg-[var(--ba-navy-2)] sm:rounded-[17px]">
         {isPlaying ? (
           <>
             <iframe
@@ -84,19 +84,19 @@ const ParentVideoCard = ({ testimonial, isPlaying, onPlay, onClose }: ParentVide
               src={testimonial.thumbnail}
               alt=""
               fill
-              sizes="(max-width: 639px) 212px, 320px"
+              sizes="232px"
               className="object-cover transition-transform duration-700 [transition-timing-function:var(--ba-ease)] group-hover:scale-[1.04]"
             />
             <span aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(180deg,rgba(10,26,69,0)_55%,rgba(10,26,69,0.9)_100%)]" />
-            <span className="absolute inset-x-3.5 bottom-4 block text-white sm:inset-x-5 sm:bottom-5">
+            <span className="absolute inset-x-3 bottom-3 block text-white sm:inset-x-3.5 sm:bottom-3.5">
               <span aria-hidden="true" className="mb-2 block">
                 <RecBadge />
               </span>
-              <span className="mb-3 flex items-end justify-between gap-2">
-                <span className="font-[family-name:var(--ba-display)] text-[15.5px] font-semibold leading-tight tracking-[-0.025em] sm:text-[20px]">
+              <span className="mb-2.5 flex items-end justify-between gap-2">
+                <span className="font-[family-name:var(--ba-display)] text-[14px] font-semibold leading-tight tracking-[-0.02em] sm:text-[15.5px]">
                   {testimonial.familyName}
                 </span>
-                <PlayBadge />
+                <PlayBadge className="!h-9 !w-9" />
               </span>
               <span aria-hidden="true">
                 <PosterProgress start="30%" />
@@ -109,8 +109,12 @@ const ParentVideoCard = ({ testimonial, isPlaying, onPlay, onClose }: ParentVide
   );
 };
 
+const MOBILE_BREAKPOINT_PX = 640;
+// Largura do cartão + gap da faixa, nos dois tamanhos definidos nas classes
+const getCardStep = () => (window.innerWidth < MOBILE_BREAKPOINT_PX ? 184 + 12 : 232 + 16);
+
 const ARROW_CLASS =
-  "ba-glass absolute top-1/2 z-20 hidden h-12 w-12 -translate-y-1/2 place-items-center rounded-full !bg-white/[0.88] text-[var(--ba-navy)] transition-opacity duration-300 hover:!bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ba-blue-2)] disabled:cursor-not-allowed disabled:opacity-30 sm:grid";
+  "ba-glass absolute top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full !bg-white/[0.88] text-[var(--ba-navy)] transition-opacity duration-300 hover:!bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ba-blue-2)] disabled:pointer-events-none disabled:opacity-0 sm:grid";
 
 const ParentTestimonialsSection = () => {
   const { t } = useLanguage();
@@ -130,8 +134,7 @@ const ParentTestimonialsSection = () => {
         setCanScrollLeft(scrollLeft > 0);
         setCanScrollRight(scrollLeft < scrollWidth - clientWidth - 10);
         // Calcula índice do card ativo com base na posição do scroll
-        const cardW = window.innerWidth < 640 ? 212 + 12 : 320 + 24;
-        const computed = Math.round(scrollLeft / cardW);
+        const computed = Math.round(scrollLeft / getCardStep());
         setActiveCardIndex(Math.min(Math.max(computed, 0), parentTestimonials.length - 1));
       }
       rafRef.current = 0;
@@ -149,8 +152,7 @@ const ParentTestimonialsSection = () => {
 
   const scroll = (direction: 'left' | 'right') => {
     if (scrollContainerRef.current) {
-      const cardWidth = window.innerWidth < 640 ? 212 + 12 : 320 + 24;
-      const scrollAmount = direction === 'left' ? -cardWidth : cardWidth;
+      const scrollAmount = direction === 'left' ? -getCardStep() : getCardStep();
       scrollContainerRef.current.scrollBy({
         left: scrollAmount,
         behavior: 'smooth'
@@ -159,19 +161,19 @@ const ParentTestimonialsSection = () => {
   };
 
   return (
-    <section className="relative isolate py-[clamp(72px,9vw,128px)]" aria-labelledby="familias-title">
+    <section className="relative isolate ba-section" aria-labelledby="familias-title">
       <MeshBackground
         blobs={["b2", "b3", "b4"]}
         className="[mask-image:linear-gradient(180deg,transparent,#000_14%,#000_86%,transparent)] [&_.ba-b2]:!opacity-45 [&_.ba-b3]:!left-[-6vw] [&_.ba-b3]:!top-[50%] [&_.ba-b3]:!opacity-30"
       />
 
-      <header className="ba-wrap relative z-[2] mb-8 text-center sm:mb-12">
+      <header className="ba-wrap relative z-[2] mb-6 text-center sm:mb-8">
         <Eyebrow>{t("landing.parentTestimonials.badge")}</Eyebrow>
-        <h2 id="familias-title" className="ba-h2 ba-rv mx-auto mt-6 max-w-[880px] text-balance text-[var(--ba-navy)]" style={revealDelay(1)}>
+        <h2 id="familias-title" className="ba-h2 ba-rv mx-auto mt-4 max-w-[680px] text-balance text-[var(--ba-navy)]" style={revealDelay(1)}>
           {t("landing.parentTestimonials.title1")}{" "}
           <span className="ba-serif ba-grad-text text-[1.14em] leading-none">{t("landing.parentTestimonials.title2")}</span>.
         </h2>
-        <p className="ba-lead ba-rv mx-auto mt-5 text-balance max-w-[620px]" style={revealDelay(2)}>
+        <p className="ba-lead ba-rv mx-auto mt-3.5 text-balance max-w-[500px]" style={revealDelay(2)}>
           {t("landing.parentTestimonials.subtitle")}
         </p>
       </header>
@@ -206,7 +208,7 @@ const ParentTestimonialsSection = () => {
         <div
           ref={scrollContainerRef}
           onScroll={checkScrollability}
-          className="scrollbar-hide flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-[var(--ba-gutter)] pb-14 pt-3 sm:gap-6"
+          className="scrollbar-hide flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-[var(--ba-gutter)] pb-12 pt-2 [justify-content:safe_center] sm:gap-4"
           style={{ WebkitOverflowScrolling: "touch" }}
         >
           {parentTestimonials.map((testimonial, index) => (
@@ -222,7 +224,7 @@ const ParentTestimonialsSection = () => {
         </div>
       </div>
 
-      <div className="relative z-[2] -mt-6 flex justify-center gap-2">
+      <div className={`relative z-[2] -mt-6 flex justify-center gap-2 ${canScrollLeft || canScrollRight ? "" : "invisible"}`}>
         {parentTestimonials.map((testimonial, index) => (
           <div
             key={testimonial.familyName}

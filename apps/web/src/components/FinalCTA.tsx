@@ -14,7 +14,7 @@ const FinalCTA = memo(() => {
 
   return (
     <section
-      className="ba-dark relative isolate overflow-hidden rounded-t-[clamp(28px,4vw,56px)] pb-[clamp(56px,7vw,96px)] pt-[clamp(72px,9vw,128px)]"
+      className="ba-dark relative isolate overflow-hidden rounded-t-[clamp(28px,4vw,56px)] pb-[clamp(40px,4.6vw,68px)] pt-[clamp(52px,5.8vw,88px)]"
       aria-labelledby="final-cta-title"
     >
       {/* O campus do hero volta tingido de navy: a página termina onde a jornada começou */}
@@ -37,7 +37,7 @@ const FinalCTA = memo(() => {
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-[clamp(120px,16vw,240px)] bg-[linear-gradient(180deg,transparent,var(--ba-navy-2))]" />
 
       <div className="ba-wrap relative z-[2]">
-        <div className="ba-glass-dark ba-rv-scale relative mx-auto max-w-[980px] overflow-hidden rounded-[28px] px-5 py-12 text-center sm:rounded-[40px] sm:px-[clamp(32px,6vw,88px)] sm:py-[clamp(56px,7vw,92px)]">
+        <div className="ba-glass-dark ba-rv-scale relative mx-auto max-w-[780px] overflow-hidden rounded-[20px] px-5 py-9 text-center sm:rounded-[26px] sm:px-12 sm:py-[clamp(40px,4vw,58px)]">
           {/* Luz especular no topo: reforça a leitura de vidro sobre o escuro */}
           <div aria-hidden="true" className="absolute inset-x-[12%] top-0 h-px bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.7),transparent)]" />
           <div aria-hidden="true" className="ba-glow left-1/2 top-[-140px] h-[280px] w-[520px] -translate-x-1/2 bg-[rgba(169,192,242,0.22)]" />
@@ -46,18 +46,18 @@ const FinalCTA = memo(() => {
 
           <h2
             id="final-cta-title"
-            className="ba-display ba-rv relative mx-auto mb-9 mt-7 max-w-[780px] text-balance text-[clamp(36px,6.2vw,80px)] !leading-[1.02] sm:mb-11"
+            className="ba-display ba-title-lg ba-rv relative mx-auto mb-6 mt-4 max-w-[580px] text-balance sm:mb-7"
             style={revealDelay(2)}
           >
             {t("landing.finalCTA.title1")}{" "}
             <span className="ba-serif ba-grad-text-dark text-[1.12em] leading-[0.9]">{t("landing.finalCTA.title2")}</span>.
           </h2>
 
-          <div className="ba-rv relative flex flex-col items-center gap-6" style={revealDelay(3)}>
-            <BrandCta variant="light" source="final" className="!min-h-[60px] !px-8 !text-[16px] sm:!min-h-[64px] sm:!px-10 sm:!text-[17px]">
+          <div className="ba-rv relative flex flex-col items-center gap-4" style={revealDelay(3)}>
+            <BrandCta variant="light" source="final" className="!px-7">
               {t("landing.finalCTA.cta")}
             </BrandCta>
-            <p className="m-0 max-w-[440px] text-balance text-[13.5px] font-medium leading-[1.5] text-[rgba(232,238,255,0.8)]">
+            <p className="m-0 max-w-[440px] text-balance text-[13px] font-medium leading-[1.5] text-[rgba(232,238,255,0.8)]">
               {t("landing.finalCTA.note")}
             </p>
           </div>

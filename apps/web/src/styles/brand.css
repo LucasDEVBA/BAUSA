@@ -41,7 +41,7 @@
 
 .ba-wrap {
   width: 100%;
-  max-width: 1320px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 0 var(--ba-gutter);
 }
@@ -93,11 +93,11 @@
   white-space: nowrap;
   font-family: var(--ba-body);
   font-weight: 600;
-  font-size: 15px;
+  font-size: 14.5px;
   letter-spacing: -0.005em;
   border-radius: 999px;
-  padding: 15px 22px 15px 24px;
-  min-height: 52px;
+  padding: 10px 20px 10px 22px;
+  min-height: 48px;
   transition: transform 0.5s var(--ba-ease), box-shadow 0.5s var(--ba-ease), background 0.3s;
   cursor: pointer;
   border: 0;
@@ -119,8 +119,8 @@
 .ba-btn-primary .ba-arrow {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   margin-right: -8px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.18);
@@ -151,23 +151,30 @@
   gap: 10px;
   font-family: var(--ba-body);
   font-weight: 600;
-  font-size: 12.5px;
-  letter-spacing: 0.14em;
+  font-size: 11.5px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--ba-blue);
-  padding: 8px 14px 8px 10px;
+  padding: 6px 12px 6px 9px;
   border-radius: 999px;
 }
 .ba-eyebrow .ba-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--ba-wine-2), var(--ba-wine));
   box-shadow: 0 0 0 4px rgba(144, 36, 52, 0.12);
 }
-.ba-display { font-family: var(--ba-display); font-weight: 700; letter-spacing: -0.045em; line-height: 0.98; }
-.ba-h2 { font-family: var(--ba-display); font-weight: 700; letter-spacing: -0.04em; line-height: 1.04; font-size: clamp(34px, 5vw, 64px); }
-.ba-h3 { font-family: var(--ba-display); font-weight: 600; letter-spacing: -0.03em; line-height: 1.12; }
+/* Escala única da página. O teto de cada tamanho só chega em ~1500px: antes ele
+   batia em 1280px e o notebook recebia letra de monitor grande. */
+.ba-display { font-family: var(--ba-display); font-weight: 700; letter-spacing: -0.04em; line-height: 1.02; }
+.ba-h1 { font-size: clamp(34px, 4.2vw, 64px); }
+.ba-title-lg { font-size: clamp(30px, 3.6vw, 54px); }
+.ba-statement { font-family: var(--ba-display); font-weight: 500; font-size: clamp(16px, 1.3vw, 19px); line-height: 1.5; letter-spacing: -0.015em; }
+.ba-quote { font-family: var(--ba-display); font-weight: 500; font-size: clamp(18px, 1.65vw, 24px); line-height: 1.3; letter-spacing: -0.02em; }
+.ba-section { padding-block: clamp(52px, 5.8vw, 88px); }
+.ba-h2 { font-family: var(--ba-display); font-weight: 700; letter-spacing: -0.035em; line-height: 1.1; font-size: clamp(26px, 2.9vw, 44px); }
+.ba-h3 { font-family: var(--ba-display); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
 .ba-grad-text {
   background: linear-gradient(100deg, var(--ba-blue) 0%, #3a5fc9 40%, var(--ba-wine) 100%);
   -webkit-background-clip: text;
@@ -181,7 +188,7 @@
   color: transparent;
 }
 .ba-serif { font-family: var(--ba-serif); font-style: italic; font-weight: 400; letter-spacing: -0.01em; padding-right: 0.04em; }
-.ba-lead { font-size: clamp(16px, 1.35vw, 18.5px); line-height: 1.62; color: var(--ba-ink-2); }
+.ba-lead { font-size: clamp(15px, 1.1vw, 16.5px); line-height: 1.6; color: var(--ba-ink-2); }
 
 /* ── Fundo vivo (malha de gradiente) ───────────────────────────────────────── */
 .ba-mesh { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
@@ -261,9 +268,9 @@
 
 /* Com Shift+Tab a página sobe e a pílula do header cobria o controle focado.
    Fica no elemento focado (e não no html) para não somar ao scroll-mt das âncoras. */
-.ba-page :focus-visible { scroll-margin-top: calc(max(10px, env(safe-area-inset-top)) + 66px); }
+.ba-page :focus-visible { scroll-margin-top: calc(max(10px, env(safe-area-inset-top)) + 62px); }
 @media (min-width: 640px) {
-  .ba-page :focus-visible { scroll-margin-top: calc(max(14px, env(safe-area-inset-top)) + 74px); }
+  .ba-page :focus-visible { scroll-margin-top: calc(max(14px, env(safe-area-inset-top)) + 66px); }
 }
 
 }

@@ -101,12 +101,12 @@ const UniversityCarousel = () => {
   );
 
   return (
-    <section className="relative isolate pb-[clamp(56px,7vw,96px)] pt-[clamp(40px,5vw,72px)]" aria-labelledby="instituicoes-title">
-      <div className="ba-wrap relative z-[2] mb-8 text-center sm:mb-10">
+    <section className="relative isolate pb-[clamp(36px,4vw,60px)] pt-[clamp(20px,2.4vw,36px)]" aria-labelledby="instituicoes-title">
+      <div className="ba-wrap relative z-[2] mb-6 text-center sm:mb-7">
         <Eyebrow>{t("landing.universityCarousel.badge")}</Eyebrow>
         <h2
           id="instituicoes-title"
-          className="ba-h2 ba-rv mx-auto mt-5 max-w-[860px] text-balance !text-[clamp(28px,3.8vw,50px)] text-[var(--ba-navy)]"
+          className="ba-h2 ba-rv mx-auto mt-3.5 max-w-[680px] text-balance !text-[clamp(22px,2.3vw,34px)] text-[var(--ba-navy)]"
           style={revealDelay(1)}
         >
           {t("landing.universityCarousel.title1")}{" "}
@@ -120,7 +120,7 @@ const UniversityCarousel = () => {
       </p>
 
       <div className="ba-wrap relative z-[2]">
-        <div className="ba-glass ba-rv overflow-hidden rounded-3xl !bg-white/[0.82] py-4 sm:rounded-[30px] sm:py-6" style={revealDelay(2)}>
+        <div className="ba-glass ba-rv overflow-hidden rounded-[18px] !bg-white/[0.82] py-3 sm:rounded-[22px] sm:py-4" style={revealDelay(2)}>
           <div
             className="ba-marquee cursor-grab active:cursor-grabbing"
             ref={emblaRef}
@@ -131,13 +131,13 @@ const UniversityCarousel = () => {
                 <div
                   key={`${uni.name}-${index}`}
                   aria-hidden={index >= universities.length || undefined}
-                  className="group mx-4 flex h-16 w-24 flex-none items-center justify-center sm:mx-7 sm:h-20 sm:w-36"
+                  className="group mx-3.5 flex h-12 w-20 flex-none items-center justify-center sm:mx-6 sm:h-14 sm:w-[104px]"
                 >
                   {/* multiply apaga o fundo branco dos logos opacos contra o vidro */}
                   <Image
                     src={uni.logo}
                     alt={uni.name}
-                    sizes="144px"
+                    sizes="104px"
                     className="h-auto max-h-full w-auto max-w-full object-contain opacity-70 mix-blend-multiply grayscale transition-[filter,opacity] duration-500 group-hover:opacity-100 group-hover:grayscale-0"
                   />
                 </div>
