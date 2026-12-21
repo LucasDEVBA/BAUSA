@@ -34,20 +34,20 @@ const CONCEPTS = [
 
 /** A marca em órbita: critério, orientação e visão girando em torno do mesmo centro. */
 const EmblemStage = () => (
-  <div className="relative mx-auto h-[190px] w-full max-w-[400px] sm:h-[270px] md:max-w-none" data-tilt-stage>
+  <div className="relative mx-auto h-[244px] w-full max-w-[430px] sm:h-[344px] md:max-w-none" data-tilt-stage>
     <div
-      className="absolute inset-0 overflow-hidden rounded-[20px] shadow-[var(--ba-shadow-lg),inset_0_1px_0_rgba(255,255,255,0.18)] [background:radial-gradient(90%_70%_at_85%_0%,rgba(71,107,192,0.7)_0%,rgba(71,107,192,0)_60%),radial-gradient(80%_60%_at_0%_100%,rgba(144,36,52,0.6)_0%,rgba(144,36,52,0)_62%),linear-gradient(165deg,#13296b,var(--ba-navy-2))] sm:rounded-[24px]"
+      className="absolute inset-0 overflow-hidden rounded-[24px] shadow-[var(--ba-shadow-lg),inset_0_1px_0_rgba(255,255,255,0.18)] [background:radial-gradient(90%_70%_at_85%_0%,rgba(71,107,192,0.7)_0%,rgba(71,107,192,0)_60%),radial-gradient(80%_60%_at_0%_100%,rgba(144,36,52,0.6)_0%,rgba(144,36,52,0)_62%),linear-gradient(165deg,#13296b,var(--ba-navy-2))] sm:rounded-[28px]"
       data-depth="6"
     >
       <div className="ba-lines" />
       <div className="ba-glow left-1/2 top-1/2 h-[280px] w-[280px] -translate-x-1/2 -translate-y-1/2 bg-[rgba(120,150,235,0.35)]" />
       <div className="absolute left-1/2 top-1/2" aria-hidden="true">
-        <div className="absolute h-[224px] w-[224px] -translate-x-1/2 -translate-y-1/2 sm:h-[300px] sm:w-[300px]">
+        <div className="absolute h-[276px] w-[276px] -translate-x-1/2 -translate-y-1/2 sm:h-[350px] sm:w-[350px]">
           <div className="h-full w-full animate-[spin_60s_linear_infinite] rounded-full border border-white/[0.08]">
             <span className="absolute left-1/2 top-[-4px] h-2 w-2 -translate-x-1/2 rounded-full bg-[#f0b1bb] shadow-[0_0_14px_3px_rgba(240,177,187,0.6)]" />
           </div>
         </div>
-        <div className="absolute h-[166px] w-[166px] -translate-x-1/2 -translate-y-1/2 sm:h-[222px] sm:w-[222px]">
+        <div className="absolute h-[208px] w-[208px] -translate-x-1/2 -translate-y-1/2 sm:h-[266px] sm:w-[266px]">
           <div className="h-full w-full animate-[spin_40s_linear_infinite_reverse] rounded-full border border-dashed border-white/[0.16]">
             <span className="absolute bottom-[-4px] left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-[#b8caf7] shadow-[0_0_14px_3px_rgba(184,202,247,0.6)]" />
           </div>
@@ -56,8 +56,8 @@ const EmblemStage = () => (
     </div>
     <div className="absolute left-1/2 top-1/2 z-[2] -translate-x-1/2 -translate-y-1/2">
       <div data-depth="18">
-        <div className="ba-glass-dark ba-float-a grid h-[108px] w-[108px] place-items-center rounded-full sm:h-[142px] sm:w-[142px]">
-          <Image src={logoWhite} alt="Bolsa Atleta USA" sizes="108px" className="h-auto w-[82px] sm:w-[108px]" />
+        <div className="ba-glass-dark ba-float-a grid h-[132px] w-[132px] place-items-center rounded-full sm:h-[168px] sm:w-[168px]">
+          <Image src={logoWhite} alt="Bolsa Atleta USA" sizes="130px" className="h-auto w-[100px] sm:w-[128px]" />
         </div>
       </div>
     </div>
@@ -80,13 +80,13 @@ const WhatIsEEISection = memo(() => {
 
       <div className="ba-wrap relative z-[2]">
         {/* Marca + título, lado a lado */}
-        <div className="grid items-center gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] md:gap-[clamp(32px,4.4vw,64px)]">
+        <div className="grid items-center gap-7.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.32fr)] md:gap-[clamp(34px,4.7vw,72px)]">
           <div className="ba-rv-scale">
             <EmblemStage />
           </div>
           <div>
             <Eyebrow>{t("landing.whatIsEEI.badge")}</Eyebrow>
-            <h2 id="o-que-e-title" className="ba-h2 ba-rv mt-4 text-[var(--ba-navy)]" style={revealDelay(1)}>
+            <h2 id="o-que-e-title" className="ba-h2 ba-rv mt-5 text-[var(--ba-navy)]" style={revealDelay(1)}>
               {t("landing.whatIsEEI.title1")}{" "}
               <span className="ba-serif ba-grad-text block pb-[0.06em] text-[1.12em] leading-[1.02]">
                 <RegisteredText text={t("landing.whatIsEEI.title2")} />
@@ -96,13 +96,13 @@ const WhatIsEEISection = memo(() => {
         </div>
 
         {/* Definição */}
-        <div className="ba-glass ba-rv mt-7 overflow-hidden rounded-[20px] sm:mt-9 sm:rounded-[24px]" style={revealDelay(1)}>
-          <div className="grid gap-4 px-5 py-6 sm:px-8 sm:py-8 lg:grid-cols-[1.15fr_1fr] lg:gap-10 lg:px-9">
+        <div className="ba-glass ba-rv mt-8.5 overflow-hidden rounded-[24px] sm:mt-11.5 sm:rounded-[30px]" style={revealDelay(1)}>
+          <div className="grid gap-5 px-5.5 py-7 sm:px-9 sm:py-10 lg:grid-cols-[1.15fr_1fr] lg:gap-12 lg:px-11.5">
             <p className="ba-statement m-0 text-[var(--ba-ink)]">
               {t("landing.whatIsEEI.p1Before")}
               <strong className="font-semibold text-[var(--ba-blue)]">{t("landing.eeiName")}</strong> {t("landing.whatIsEEI.p1After")}
             </p>
-            <p className="ba-lead m-0 lg:border-l lg:border-[var(--ba-stroke)] lg:pl-10">
+            <p className="ba-lead m-0 lg:border-l lg:border-[var(--ba-stroke)] lg:pl-12">
               {t("landing.whatIsEEI.p2Before")}{" "}
               <strong className="font-semibold text-[var(--ba-wine)]">{t("landing.whatIsEEI.p2Bold")}</strong>
               {t("landing.whatIsEEI.p2After")}
@@ -113,15 +113,15 @@ const WhatIsEEISection = memo(() => {
             {CONCEPTS.map(({ key, icon: Icon, chip, bar }, index) => (
               <li
                 key={key}
-                className="ba-rv group relative flex flex-col items-center gap-2 px-2 py-4 text-center [&:not(:first-child)]:border-l [&:not(:first-child)]:border-[var(--ba-stroke)] sm:flex-row sm:justify-center sm:gap-3 sm:py-5"
+                className="ba-rv group relative flex flex-col items-center gap-2.5 px-2 py-5 text-center [&:not(:first-child)]:border-l [&:not(:first-child)]:border-[var(--ba-stroke)] sm:flex-row sm:justify-center sm:gap-3.5 sm:py-6.5"
                 style={revealDelay(2 + index)}
               >
                 <span
-                  className={`grid h-9 w-9 flex-none place-items-center rounded-[11px] text-white transition-transform duration-500 [transition-timing-function:var(--ba-ease)] group-hover:-rotate-6 group-hover:scale-110 sm:h-10 sm:w-10 sm:rounded-xl ${chip}`}
+                  className={`grid h-10 w-10 flex-none place-items-center rounded-[12px] text-white transition-transform duration-500 [transition-timing-function:var(--ba-ease)] group-hover:-rotate-6 group-hover:scale-110 sm:h-[46px] sm:w-[46px] sm:rounded-[14px] ${chip}`}
                 >
-                  <Icon className="h-4 w-4 sm:h-[18px] sm:w-[18px]" aria-hidden="true" />
+                  <Icon className="h-4.5 w-4.5 sm:h-[20px] sm:w-[20px]" aria-hidden="true" />
                 </span>
-                <span className="ba-h3 text-[13.5px] text-[var(--ba-navy)] sm:text-[17px]">{t(`landing.whatIsEEI.${key}`)}</span>
+                <span className="ba-h3 text-[14px] text-[var(--ba-navy)] sm:text-[20px]">{t(`landing.whatIsEEI.${key}`)}</span>
                 {/* A barra "desenha" depois que o item aparece: ritmo de leitura 1, 2, 3 */}
                 <span
                   aria-hidden="true"

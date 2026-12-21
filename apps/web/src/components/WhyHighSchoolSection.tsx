@@ -18,7 +18,7 @@ interface Highlight {
 }
 
 const CarouselDots = ({ count, active }: { count: number; active: number }) => (
-  <div className="mt-5 flex justify-center gap-2 md:hidden">
+  <div className="mt-5.5 flex justify-center gap-2 md:hidden">
     {Array.from({ length: count }).map((_, i) => (
       <div
         key={i}
@@ -46,7 +46,7 @@ const HighlightedStat = ({ text }: { text: string }) => {
   return (
     <>
       {before}
-      <strong className="ba-grad-text-dark mr-1 inline-block font-[family-name:var(--ba-display)] text-[2.4em] font-bold leading-[0.95] tracking-[-0.05em]">{stat}</strong>
+      <strong className="ba-grad-text-dark mr-1 inline-block font-[family-name:var(--ba-display)] text-[2.75em] font-bold leading-[0.95] tracking-[-0.05em]">{stat}</strong>
       {after}
     </>
   );
@@ -58,37 +58,37 @@ const HighlightCard = ({ item, index }: { item: Highlight; index: number }) => {
 
   return (
     <article
-      className={`h-full rounded-[18px] p-5 transition-[transform,box-shadow] duration-700 [transition-timing-function:var(--ba-ease)] sm:rounded-[22px] ${
+      className={`h-full rounded-[22px] p-5.5 transition-[transform,box-shadow] duration-700 [transition-timing-function:var(--ba-ease)] sm:rounded-[26px] ${
         featured ? FEATURED_SURFACE : "ba-glass !bg-white/[0.74]"
       }`}
       data-tilt
     >
       <span
-        className={`mb-4 grid h-10 w-10 place-items-center rounded-xl text-white ${
+        className={`mb-4.5 grid h-11 w-11 place-items-center rounded-[14px] text-white ${
           featured
             ? "bg-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.4),inset_0_0_0_1px_rgba(255,255,255,0.2)]"
             : ICON_CHIP[index % ICON_CHIP.length]
         }`}
       >
-        <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+        <Icon className="h-[20px] w-[20px]" aria-hidden="true" />
       </span>
-      <h3 className={`ba-h3 m-0 text-[17px] sm:text-[18px] ${featured ? "" : "text-[var(--ba-navy)]"}`}>{title}</h3>
+      <h3 className={`ba-h3 m-0 text-[19px] sm:text-[21px] ${featured ? "" : "text-[var(--ba-navy)]"}`}>{title}</h3>
       {subtitle && (
-        <p className="mb-0 mt-3 border-l border-[#f0b1bb]/70 pl-3.5 text-[13px] font-medium leading-[1.5] text-white/90">
+        <p className="mb-0 mt-3.5 border-l border-[#f0b1bb]/70 pl-[15px] text-[13.5px] font-medium leading-[1.5] text-white/90">
           <HighlightedStat text={subtitle} />
         </p>
       )}
-      <ul className="m-0 mt-4 list-none space-y-2 p-0">
+      <ul className="m-0 mt-4.5 list-none space-y-2.5 p-0">
         {topics.map((topic) => (
-          <li key={topic} className="flex items-start gap-2.5">
+          <li key={topic} className="flex items-start gap-[11px]">
             <span
-              className={`mt-px grid h-[18px] w-[18px] flex-none place-items-center rounded-full ${
+              className={`mt-px grid h-[20px] w-[20px] flex-none place-items-center rounded-full ${
                 featured ? "bg-white/[0.14] text-white" : "bg-[rgba(31,63,163,0.09)] text-[var(--ba-blue)]"
               }`}
             >
-              <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden="true" />
+              <Check className="h-[11px] w-[11px]" strokeWidth={3} aria-hidden="true" />
             </span>
-            <span className={`text-[13.5px] leading-[1.45] ${featured ? "text-white/[0.86]" : "text-[var(--ba-ink-2)]"}`}>{topic}</span>
+            <span className={`text-[14.5px] leading-[1.48] ${featured ? "text-white/[0.86]" : "text-[var(--ba-ink-2)]"}`}>{topic}</span>
           </li>
         ))}
       </ul>
@@ -178,36 +178,36 @@ const WhyHighSchoolSection = memo(() => {
       />
 
       <div className="ba-wrap relative z-[2]">
-        <header className="mx-auto mb-7 max-w-[680px] text-center sm:mb-9">
+        <header className="mx-auto mb-8.5 max-w-[770px] text-center sm:mb-11.5">
           <Eyebrow>{t("landing.whyHighSchool.badge")}</Eyebrow>
-          <p className="ba-rv mb-0 mt-4 text-[13px] font-semibold text-[var(--ba-wine)] sm:text-sm" style={revealDelay(1)}>
+          <p className="ba-rv mb-0 mt-4.5 text-[13.5px] font-semibold text-[var(--ba-wine)] sm:text-[15.5px]" style={revealDelay(1)}>
             {t("landing.whyHighSchool.tagline")}
           </p>
-          <h2 id="high-school-title" className="ba-h2 ba-rv mb-0 mt-1.5 text-[var(--ba-navy)]" style={revealDelay(1)}>
+          <h2 id="high-school-title" className="ba-h2 ba-rv mb-0 mt-[9px] text-[var(--ba-navy)]" style={revealDelay(1)}>
             {t("landing.whyHighSchool.title1")}{" "}
             <span className="ba-serif ba-grad-text text-[1.14em] leading-none">{t("landing.whyHighSchool.title2")}</span>
           </h2>
-          <p className="ba-lead ba-rv mx-auto mb-0 mt-3.5 text-balance max-w-[540px]" style={revealDelay(2)}>
+          <p className="ba-lead ba-rv mx-auto mb-0 mt-[17px] text-balance max-w-[610px]" style={revealDelay(2)}>
             {t("landing.whyHighSchool.subtitle")}
           </p>
         </header>
 
         <div
-          className="ba-glass ba-rv mb-2.5 grid gap-4 rounded-[18px] !bg-white/[0.74] px-5 py-6 sm:mb-3.5 sm:rounded-[22px] sm:px-8 sm:py-7 lg:grid-cols-[1.15fr_1fr] lg:gap-10 lg:px-9"
+          className="ba-glass ba-rv mb-[13px] grid gap-4.5 rounded-[22px] !bg-white/[0.74] px-5.5 py-7 sm:mb-[17px] sm:rounded-[28px] sm:px-9 sm:py-9 lg:grid-cols-[1.15fr_1fr] lg:gap-12 lg:px-11.5"
           style={revealDelay(1)}
         >
           <p className="ba-statement m-0 text-[var(--ba-ink)]">
             {t("landing.whyHighSchool.p1Before")}
             <strong className="font-semibold text-[var(--ba-blue)]">{t("landing.eeiName")}</strong> {t("landing.whyHighSchool.p1After")}
           </p>
-          <p className="ba-lead m-0 lg:border-l lg:border-[var(--ba-stroke)] lg:pl-10">
+          <p className="ba-lead m-0 lg:border-l lg:border-[var(--ba-stroke)] lg:pl-12">
             {t("landing.whyHighSchool.p2Before")}{" "}
             <strong className="font-semibold text-[var(--ba-wine)]">{t("landing.whyHighSchool.p2Bold")}</strong> {t("landing.whyHighSchool.p2After")}
           </p>
         </div>
 
         {/* Desktop: os 4 pilares de uma vez */}
-        <div className="hidden gap-3.5 md:grid md:grid-cols-2 xl:grid-cols-4">
+        <div className="hidden gap-[17px] md:grid md:grid-cols-2 xl:grid-cols-4">
           {highlights.map((item, index) => (
             <div key={item.title} className="ba-rv" style={revealDelay(index + 1)}>
               <HighlightCard item={item} index={index} />
@@ -220,7 +220,7 @@ const WhyHighSchoolSection = memo(() => {
           <div className="overflow-x-clip px-[var(--ba-gutter)]" ref={emblaRef}>
             <div className="flex">
               {highlights.map((item, index) => (
-                <div key={item.title} className="min-w-0 flex-[0_0_78%] pr-2.5">
+                <div key={item.title} className="min-w-0 flex-[0_0_82%] pr-[11px]">
                   <HighlightCard item={item} index={index} />
                 </div>
               ))}

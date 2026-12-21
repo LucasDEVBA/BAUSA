@@ -58,8 +58,8 @@ const TestimonialCard = ({ testimonial, isPlaying, onPlay, onClose }: Testimonia
   const videoLabel = `${t("landing.testimonials.videoTitle")} ${testimonial.name}`;
 
   return (
-    <article className="ba-glass-dark mx-auto w-full max-w-[236px] rounded-[22px] p-1.5 md:max-w-[240px] md:rounded-[24px]">
-      <div className="relative aspect-[9/16] w-full overflow-hidden rounded-[17px] bg-[var(--ba-navy-2)] md:rounded-[19px]">
+    <article className="ba-glass-dark mx-auto w-full max-w-[258px] rounded-[26px] p-[7px] md:max-w-[298px] md:rounded-[30px]">
+      <div className="relative aspect-[9/16] w-full overflow-hidden rounded-[20px] bg-[var(--ba-navy-2)] md:rounded-[24px]">
         {isPlaying ? (
           <>
             <iframe
@@ -82,30 +82,30 @@ const TestimonialCard = ({ testimonial, isPlaying, onPlay, onClose }: Testimonia
               src={testimonial.thumbnail}
               alt=""
               fill
-              sizes="240px"
+              sizes="298px"
               className="object-cover transition-transform duration-700 [transition-timing-function:var(--ba-ease)] group-hover:scale-[1.04]"
             />
             <span aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(180deg,rgba(10,26,69,0.2)_0%,rgba(10,26,69,0)_30%,rgba(10,26,69,0.9)_92%)]" />
-            <span aria-hidden="true" className="absolute left-3 top-3">
+            <span aria-hidden="true" className="absolute left-[13px] top-[13px]">
               <RecBadge />
             </span>
-            <PlayBadge className="absolute left-1/2 top-1/2 !h-[52px] !w-[52px] -translate-x-1/2 -translate-y-1/2" />
+            <PlayBadge className="absolute left-1/2 top-1/2 !h-[58px] !w-[58px] -translate-x-1/2 -translate-y-1/2" />
 
-            <span className="absolute inset-x-2.5 bottom-2.5 block">
-              <span aria-hidden="true" className="mb-2.5 block px-1">
+            <span className="absolute inset-x-[11px] bottom-[11px] block">
+              <span aria-hidden="true" className="mb-[11px] block px-1">
                 <PosterProgress start="45%" />
               </span>
-              <span className="ba-glass flex items-center gap-2.5 rounded-[14px] !bg-white/[0.92] p-2 pl-3">
+              <span className="ba-glass flex items-center gap-[11px] rounded-[16px] !bg-white/[0.92] p-[9px] pl-[13px]">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-[family-name:var(--ba-display)] text-[13.5px] font-semibold leading-tight tracking-[-0.02em] text-[var(--ba-navy)]">
+                  <span className="block truncate font-[family-name:var(--ba-display)] text-[14px] font-semibold leading-tight tracking-[-0.02em] text-[var(--ba-navy)]">
                     {testimonial.name}
                   </span>
-                  <span className="mt-0.5 block text-[11.5px] font-medium text-[var(--ba-ink-3)]">
+                  <span className="mt-0.5 block text-[12px] font-medium text-[var(--ba-ink-3)]">
                     {testimonial.age} {t("landing.testimonials.ageSuffix")}
                   </span>
                 </span>
-                <span className="relative h-9 w-9 flex-none overflow-hidden rounded-[10px] bg-white shadow-[inset_0_0_0_1px_var(--ba-stroke),var(--ba-shadow-sm)]">
-                  <Image src={testimonial.schoolLogo} alt={testimonial.school} fill sizes="36px" className="object-contain p-1" />
+                <span className="relative h-10 w-10 flex-none overflow-hidden rounded-[11px] bg-white shadow-[inset_0_0_0_1px_var(--ba-stroke),var(--ba-shadow-sm)]">
+                  <Image src={testimonial.schoolLogo} alt={testimonial.school} fill sizes="40px" className="object-contain p-[5px]" />
                 </span>
               </span>
             </span>
@@ -196,19 +196,19 @@ const TestimonialsCarousel = () => {
       <div aria-hidden="true" className="ba-lines" />
 
       <div className="ba-wrap relative z-[2]">
-        <header className="mx-auto mb-8 max-w-[700px] text-center sm:mb-11">
+        <header className="mx-auto mb-10 max-w-[870px] text-center sm:mb-13.5">
           <Eyebrow tone="dark">{t("landing.testimonials.badge")}</Eyebrow>
-          <h2 id="depoimentos-title" className="ba-h2 ba-rv mt-4 text-balance" style={revealDelay(1)}>
+          <h2 id="depoimentos-title" className="ba-h2 ba-rv mt-5 text-balance" style={revealDelay(1)}>
             {t("landing.testimonials.title")} <span className="ba-serif ba-grad-text-dark text-[1.12em] leading-none">{t("landing.brandName")}</span>
           </h2>
-          <p className="ba-lead ba-rv mx-auto mt-3.5 text-balance max-w-[520px] !text-[rgba(232,238,255,0.84)]" style={revealDelay(2)}>
+          <p className="ba-lead ba-rv mx-auto mt-[17px] text-balance max-w-[580px] !text-[rgba(232,238,255,0.84)]" style={revealDelay(2)}>
             {t("landing.testimonials.subtitle")}
           </p>
         </header>
 
         {/* Um layout por vez: dois montados tocariam o áudio em dobro */}
         {isDesktop ? (
-          <div className="mx-auto grid max-w-[800px] grid-cols-3 gap-4 lg:gap-6 lg:pb-5">
+          <div className="mx-auto grid max-w-[960px] grid-cols-3 gap-4.5 lg:gap-7 lg:pb-5">
             {videoTestimonials.map((testimonial, index) => (
               <div key={testimonial.id} className="ba-rv-scale" style={revealDelay(index + 1)}>
                 <div className={`transition-transform duration-700 [transition-timing-function:var(--ba-ease)] ${DESKTOP_POSE[index]}`}>
@@ -227,7 +227,7 @@ const TestimonialsCarousel = () => {
             <div className="-mx-[var(--ba-gutter)] touch-pan-y overflow-hidden" ref={emblaRef}>
               <div className="flex touch-pan-y gap-4">
                 {videoTestimonials.map((testimonial) => (
-                  <div key={testimonial.id} className="min-w-0 flex-[0_0_236px] touch-pan-y">
+                  <div key={testimonial.id} className="min-w-0 flex-[0_0_258px] touch-pan-y">
                     <TestimonialCard
                       testimonial={testimonial}
                       isPlaying={activeVideoId === testimonial.id}

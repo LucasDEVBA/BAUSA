@@ -60,8 +60,8 @@ const ParentVideoCard = ({ testimonial, isPlaying, onPlay, onClose }: ParentVide
   const videoLabel = `${t("landing.testimonials.videoTitle")} ${testimonial.familyName}`;
 
   return (
-    <article className="ba-glass w-[184px] rounded-[20px] p-1.5 transition-transform duration-700 [transition-timing-function:var(--ba-ease)] hover:-translate-y-1.5 sm:w-[232px] sm:rounded-[22px]">
-      <div className="relative aspect-[9/16] overflow-hidden rounded-[15px] bg-[var(--ba-navy-2)] sm:rounded-[17px]">
+    <article className="ba-glass w-[198px] rounded-[24px] p-1.5 transition-transform duration-700 [transition-timing-function:var(--ba-ease)] hover:-translate-y-1.5 sm:w-[272px] sm:rounded-[28px]">
+      <div className="relative aspect-[9/16] overflow-hidden rounded-[18px] bg-[var(--ba-navy-2)] sm:rounded-[20px]">
         {isPlaying ? (
           <>
             <iframe
@@ -84,19 +84,19 @@ const ParentVideoCard = ({ testimonial, isPlaying, onPlay, onClose }: ParentVide
               src={testimonial.thumbnail}
               alt=""
               fill
-              sizes="232px"
+              sizes="272px"
               className="object-cover transition-transform duration-700 [transition-timing-function:var(--ba-ease)] group-hover:scale-[1.04]"
             />
             <span aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(180deg,rgba(10,26,69,0)_55%,rgba(10,26,69,0.9)_100%)]" />
-            <span className="absolute inset-x-3 bottom-3 block text-white sm:inset-x-3.5 sm:bottom-3.5">
+            <span className="absolute inset-x-[13px] bottom-3.5 block text-white sm:inset-x-[17px] sm:bottom-[17px]">
               <span aria-hidden="true" className="mb-2 block">
                 <RecBadge />
               </span>
-              <span className="mb-2.5 flex items-end justify-between gap-2">
-                <span className="font-[family-name:var(--ba-display)] text-[14px] font-semibold leading-tight tracking-[-0.02em] sm:text-[15.5px]">
+              <span className="mb-[11px] flex items-end justify-between gap-2">
+                <span className="font-[family-name:var(--ba-display)] text-[15px] font-semibold leading-tight tracking-[-0.022em] sm:text-[18.5px]">
                   {testimonial.familyName}
                 </span>
-                <PlayBadge className="!h-9 !w-9" />
+                <PlayBadge className="!h-10 !w-10" />
               </span>
               <span aria-hidden="true">
                 <PosterProgress start="30%" />
@@ -111,10 +111,10 @@ const ParentVideoCard = ({ testimonial, isPlaying, onPlay, onClose }: ParentVide
 
 const MOBILE_BREAKPOINT_PX = 640;
 // Largura do cartão + gap da faixa, nos dois tamanhos definidos nas classes
-const getCardStep = () => (window.innerWidth < MOBILE_BREAKPOINT_PX ? 184 + 12 : 232 + 16);
+const getCardStep = () => (window.innerWidth < MOBILE_BREAKPOINT_PX ? 198 + 12 : 272 + 20);
 
 const ARROW_CLASS =
-  "ba-glass absolute top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full !bg-white/[0.88] text-[var(--ba-navy)] transition-opacity duration-300 hover:!bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ba-blue-2)] disabled:pointer-events-none disabled:opacity-0 sm:grid";
+  "ba-glass absolute top-1/2 z-20 hidden h-11.5 w-11.5 -translate-y-1/2 place-items-center rounded-full !bg-white/[0.88] text-[var(--ba-navy)] transition-opacity duration-300 hover:!bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ba-blue-2)] disabled:pointer-events-none disabled:opacity-0 sm:grid";
 
 const ParentTestimonialsSection = () => {
   const { t } = useLanguage();
@@ -167,13 +167,13 @@ const ParentTestimonialsSection = () => {
         className="[mask-image:linear-gradient(180deg,transparent,#000_14%,#000_86%,transparent)] [&_.ba-b2]:!opacity-45 [&_.ba-b3]:!left-[-6vw] [&_.ba-b3]:!top-[50%] [&_.ba-b3]:!opacity-30"
       />
 
-      <header className="ba-wrap relative z-[2] mb-6 text-center sm:mb-8">
+      <header className="ba-wrap relative z-[2] mb-7 text-center sm:mb-10">
         <Eyebrow>{t("landing.parentTestimonials.badge")}</Eyebrow>
-        <h2 id="familias-title" className="ba-h2 ba-rv mx-auto mt-4 max-w-[680px] text-balance text-[var(--ba-navy)]" style={revealDelay(1)}>
+        <h2 id="familias-title" className="ba-h2 ba-rv mx-auto mt-5 max-w-[780px] text-balance text-[var(--ba-navy)]" style={revealDelay(1)}>
           {t("landing.parentTestimonials.title1")}{" "}
           <span className="ba-serif ba-grad-text text-[1.14em] leading-none">{t("landing.parentTestimonials.title2")}</span>.
         </h2>
-        <p className="ba-lead ba-rv mx-auto mt-3.5 text-balance max-w-[500px]" style={revealDelay(2)}>
+        <p className="ba-lead ba-rv mx-auto mt-[17px] text-balance max-w-[560px]" style={revealDelay(2)}>
           {t("landing.parentTestimonials.subtitle")}
         </p>
       </header>
@@ -208,7 +208,7 @@ const ParentTestimonialsSection = () => {
         <div
           ref={scrollContainerRef}
           onScroll={checkScrollability}
-          className="scrollbar-hide flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-[var(--ba-gutter)] pb-12 pt-2 [justify-content:safe_center] sm:gap-4"
+          className="scrollbar-hide flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-[var(--ba-gutter)] pb-13 pt-2.5 [justify-content:safe_center] sm:gap-5"
           style={{ WebkitOverflowScrolling: "touch" }}
         >
           {parentTestimonials.map((testimonial, index) => (

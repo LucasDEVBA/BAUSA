@@ -119,22 +119,22 @@ const InstitutionCard = ({ institution, onPlay }: InstitutionCardProps) => {
       type="button"
       onClick={() => onPlay(institution.id)}
       aria-label={`${institution.name}, ${institution.location}`}
-      className="ba-glass-dark group flex h-full w-full cursor-pointer flex-col rounded-[18px] p-1.5 text-left text-white transition-[background-color] duration-500 hover:bg-white/[0.12] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-white sm:rounded-[20px]"
+      className="ba-glass-dark group flex h-full w-full cursor-pointer flex-col rounded-[22px] p-[7px] text-left text-white transition-[background-color] duration-500 hover:bg-white/[0.12] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-white sm:rounded-[26px]"
     >
-      <span className="relative block aspect-video w-full overflow-hidden rounded-[13px] bg-[var(--ba-navy-2)] sm:rounded-[15px]">
+      <span className="relative block aspect-video w-full overflow-hidden rounded-[16px] bg-[var(--ba-navy-2)] sm:rounded-[19px]">
         <Image
           src={institution.photo}
           alt={`${t("landing.institutionalRecognition.photoAltPrefix")} ${institution.name}`}
           fill
-          sizes="(max-width: 639px) 78vw, (max-width: 1023px) 46vw, 360px"
+          sizes="(max-width: 639px) 78vw, (max-width: 1023px) 52vw, 440px"
           className="object-cover transition-transform duration-700 [transition-timing-function:var(--ba-ease)] group-hover:scale-[1.04]"
           style={{ objectPosition: institution.imagePosition ?? "center" }}
         />
         <span aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(180deg,rgba(10,26,69,0.35)_0%,rgba(10,26,69,0)_32%,rgba(10,26,69,0)_78%,rgba(10,26,69,0.5)_100%)]" />
 
-        <span className="absolute inset-x-2.5 top-2.5 flex items-center justify-between gap-2">
+        <span className="absolute inset-x-[11px] top-[11px] flex items-center justify-between gap-2">
           <span
-            className={`rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-[0.08em] shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] ${
+            className={`rounded-full px-[11px] py-[5px] text-[10px] font-semibold tracking-[0.09em] shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] ${
               isUniversity ? "bg-[linear-gradient(135deg,var(--ba-wine-2),var(--ba-wine))]" : "bg-[linear-gradient(135deg,#3d61c8,var(--ba-blue))]"
             }`}
           >
@@ -144,22 +144,22 @@ const InstitutionCard = ({ institution, onPlay }: InstitutionCardProps) => {
             <RecBadge />
           </span>
         </span>
-        <span aria-hidden="true" className="absolute inset-x-3 bottom-2.5 block">
+        <span aria-hidden="true" className="absolute inset-x-3.5 bottom-3 block">
           <PosterProgress start="65%" />
         </span>
       </span>
 
-      <span className="flex w-full items-center justify-between gap-3 px-2 pb-1.5 pt-2.5">
+      <span className="flex w-full items-center justify-between gap-3 px-[9px] pb-[7px] pt-3">
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-[family-name:var(--ba-display)] text-[15px] font-semibold leading-tight tracking-[-0.02em] sm:text-[16px]">
+          <span className="block truncate font-[family-name:var(--ba-display)] text-[16.5px] font-semibold leading-tight tracking-[-0.025em] sm:text-[20px]">
             {institution.name}
           </span>
-          <span className="mt-0.5 flex items-center gap-1 text-[12px] font-medium text-white/80">
-            <MapPin className="h-3 w-3 flex-none" aria-hidden="true" />
+          <span className="mt-[3px] flex items-center gap-[5px] text-[12.5px] font-medium text-white/80">
+            <MapPin className="h-[13px] w-[13px] flex-none" aria-hidden="true" />
             {institution.location}
           </span>
         </span>
-        <PlayBadge className="!h-9 !w-9" />
+        <PlayBadge className="!h-10 !w-10" />
       </span>
     </button>
   );
@@ -206,10 +206,10 @@ const InstitutionCarousel = ({ title, icon: Icon, institutions, onPlay }: Instit
 
   return (
     <div className="ba-rv" style={revealDelay(1)}>
-      <div className="mb-3 flex items-center gap-3 sm:gap-4">
-        <h3 className="ba-h3 m-0 flex items-center gap-2.5 text-[17px] sm:text-[19px]">
-          <span className="grid h-9 w-9 flex-none place-items-center rounded-[11px] bg-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_0_0_1px_rgba(255,255,255,0.14)] ">
-            <Icon className="h-[18px] w-[18px] text-[#dbe5ff]" aria-hidden="true" />
+      <div className="mb-4 flex items-center gap-3 sm:gap-4.5">
+        <h3 className="ba-h3 m-0 flex items-center gap-[11px] text-[19px] sm:text-[24px]">
+          <span className="grid h-9.5 w-9.5 flex-none place-items-center rounded-[12px] bg-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_0_0_1px_rgba(255,255,255,0.14)] ">
+            <Icon className="h-[19px] w-[19px] text-[#dbe5ff]" aria-hidden="true" />
           </span>
           {title}
         </h3>
@@ -237,10 +237,10 @@ const InstitutionCarousel = ({ title, icon: Icon, institutions, onPlay }: Instit
       </div>
 
       {/* 2 cartões inteiros + pedaço do próximo no desktop */}
-      <div className="-my-2 touch-pan-y overflow-hidden rounded-[18px] py-2 sm:rounded-[20px]" ref={emblaRef}>
+      <div className="-my-2 touch-pan-y overflow-hidden rounded-[22px] py-2 sm:rounded-[26px]" ref={emblaRef}>
         <div className="flex touch-pan-y">
           {institutions.map((institution) => (
-            <div key={institution.id} className="min-w-0 flex-[0_0_78%] pr-2.5 sm:flex-[0_0_46%] sm:pr-3.5 lg:flex-[0_0_31%]">
+            <div key={institution.id} className="min-w-0 flex-[0_0_83%] pr-3 sm:flex-[0_0_51.5%] sm:pr-[17px] lg:flex-[0_0_37%]">
               <InstitutionCard institution={institution} onPlay={onPlay} />
             </div>
           ))}
@@ -283,18 +283,18 @@ const InstitutionalRecognitionSection = () => {
       <div aria-hidden="true" className="ba-lines" />
 
       <div className="ba-wrap relative z-[2]">
-        <header className="mx-auto mb-8 max-w-[680px] text-center sm:mb-10">
+        <header className="mx-auto mb-10 max-w-[790px] text-center sm:mb-13">
           <Eyebrow tone="dark">{t("landing.institutionalRecognition.badge")}</Eyebrow>
-          <h2 id="reconhecimento-title" className="ba-h2 ba-rv mt-4 text-balance" style={revealDelay(1)}>
+          <h2 id="reconhecimento-title" className="ba-h2 ba-rv mt-5 text-balance" style={revealDelay(1)}>
             {t("landing.institutionalRecognition.title1")}{" "}
             <span className="ba-serif ba-grad-text-dark text-[1.12em] leading-none">{t("landing.institutionalRecognition.title2")}</span>
           </h2>
-          <p className="ba-lead ba-rv mx-auto mt-3.5 text-balance max-w-[520px] !text-[rgba(232,238,255,0.84)]" style={revealDelay(2)}>
+          <p className="ba-lead ba-rv mx-auto mt-[17px] text-balance max-w-[580px] !text-[rgba(232,238,255,0.84)]" style={revealDelay(2)}>
             {t("landing.institutionalRecognition.subtitle")}
           </p>
         </header>
 
-        <div className="space-y-8 sm:space-y-9">
+        <div className="space-y-10 sm:space-y-12.5">
           <InstitutionCarousel
             title={t("landing.institutionalRecognition.schoolsTitle")}
             icon={School}
@@ -309,7 +309,7 @@ const InstitutionalRecognitionSection = () => {
           />
         </div>
 
-        <p className="ba-rv mx-auto mb-0 mt-8 max-w-[560px] text-center text-[14px] font-medium text-[rgba(232,238,255,0.78)]">
+        <p className="ba-rv mx-auto mb-0 mt-10 max-w-[600px] text-center text-[14.5px] font-medium text-[rgba(232,238,255,0.78)]">
           {t("landing.institutionalRecognition.bottomNote")}
         </p>
       </div>

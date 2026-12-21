@@ -38,13 +38,13 @@ const Footer = memo(({ variant = "attached" }: FooterProps) => {
 
       <div className="ba-wrap relative z-[2]">
         <div
-          className={`flex flex-col items-center gap-5 md:flex-row md:justify-between ${
-            standalone ? "" : "border-t border-white/[0.1] pt-7"
+          className={`flex flex-col items-center gap-6 md:flex-row md:justify-between ${
+            standalone ? "" : "border-t border-white/[0.1] pt-8.5"
           }`}
         >
           {/* O PNG tem muita margem transparente: a moldura recorta só a marca */}
-          <div className="relative h-[60px] w-[112px] flex-none overflow-hidden">
-            <Image src={logoWhite} alt="Bolsa Atleta USA" width={130} className="absolute left-[-9px] top-[-11px] h-auto w-[130px] max-w-none" />
+          <div className="relative h-[67px] w-[125px] flex-none overflow-hidden">
+            <Image src={logoWhite} alt="Bolsa Atleta USA" width={145} className="absolute left-[-10px] top-[-12px] h-auto w-[145px] max-w-none" />
           </div>
 
           <div className="flex items-center gap-3">

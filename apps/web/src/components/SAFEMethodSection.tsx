@@ -70,7 +70,7 @@ const PillarCard = ({ pillar, order, title, children }: PillarCardProps) => {
   return (
     <div className="ba-rv" style={revealDelay(order)}>
       <article
-        className={`group relative flex h-full min-h-[216px] flex-col justify-between overflow-hidden rounded-[18px] p-4 transition-[transform,box-shadow] duration-700 [transition-timing-function:var(--ba-ease)] hover:shadow-[var(--ba-shadow-lg)] sm:min-h-[250px] sm:rounded-[22px] sm:p-5 lg:min-h-[290px] ${surface} ${isDark ? "text-white" : ""}`}
+        className={`group relative flex h-full min-h-[244px] flex-col justify-between overflow-hidden rounded-[20px] p-4 transition-[transform,box-shadow] duration-700 [transition-timing-function:var(--ba-ease)] hover:shadow-[var(--ba-shadow-lg)] sm:min-h-[296px] sm:rounded-[26px] sm:p-5.5 lg:min-h-[344px] ${surface} ${isDark ? "text-white" : ""}`}
         data-tilt
       >
         {photo && (
@@ -88,15 +88,15 @@ const PillarCard = ({ pillar, order, title, children }: PillarCardProps) => {
         <div className="relative z-[2] flex items-center justify-between gap-3">
           <span
             aria-hidden="true"
-            className={`grid h-10 w-10 flex-none place-items-center rounded-xl font-[family-name:var(--ba-display)] text-[19px] font-extrabold tracking-[-0.03em] sm:h-11 sm:w-11 sm:text-[21px] ${LETTER_CLASS[tone]}`}
+            className={`grid h-11 w-11 flex-none place-items-center rounded-[14px] font-[family-name:var(--ba-display)] text-[22px] font-extrabold tracking-[-0.035em] sm:h-[52px] sm:w-[52px] sm:text-[26px] ${LETTER_CLASS[tone]}`}
           >
             {key.toUpperCase()}
           </span>
-          <Icon className={`h-[18px] w-[18px] sm:h-5 sm:w-5 ${isDark ? "text-white/80" : "text-[var(--ba-blue-2)]"}`} aria-hidden="true" />
+          <Icon className={`h-[19px] w-[19px] sm:h-5.5 sm:w-5.5 ${isDark ? "text-white/80" : "text-[var(--ba-blue-2)]"}`} aria-hidden="true" />
         </div>
-        <div className="relative z-[2] mt-6">
-          <h3 className={`ba-h3 mb-1.5 text-[16px] sm:text-[19px] ${isDark ? "" : "text-[var(--ba-navy)]"}`}>{title}</h3>
-          <p className={`m-0 text-[12.5px] leading-[1.5] sm:text-[14px] ${isDark ? "text-white/[0.88]" : "text-[var(--ba-ink-2)]"}`}>
+        <div className="relative z-[2] mt-7">
+          <h3 className={`ba-h3 mb-[7px] text-[17.5px] sm:text-[23px] ${isDark ? "" : "text-[var(--ba-navy)]"}`}>{title}</h3>
+          <p className={`m-0 text-[13px] leading-[1.5] sm:text-[14.5px] ${isDark ? "text-white/[0.88]" : "text-[var(--ba-ink-2)]"}`}>
             {children}
           </p>
         </div>
@@ -116,26 +116,26 @@ const SAFEMethodSection = memo(() => {
       />
 
       <div className="ba-wrap relative z-[2]">
-        <header className="mx-auto mb-7 max-w-[680px] text-center sm:mb-9">
+        <header className="mx-auto mb-9.5 max-w-[770px] text-center sm:mb-12.5">
           <Eyebrow>{t("landing.safeMethod.badge")}</Eyebrow>
-          <p className="ba-rv mb-0 mt-4 text-[13px] font-medium text-[var(--ba-ink-3)] sm:text-sm" style={revealDelay(1)}>
+          <p className="ba-rv mb-0 mt-4.5 text-[13.5px] font-medium text-[var(--ba-ink-3)] sm:text-[15.5px]" style={revealDelay(1)}>
             {t("landing.safeMethod.subtitle")}
           </p>
-          <h2 id="metodo-title" className="ba-display ba-title-lg ba-rv mb-0 mt-2 text-[var(--ba-navy)]" style={revealDelay(1)}>
+          <h2 id="metodo-title" className="ba-display ba-title-lg ba-rv mb-0 mt-2.5 text-[var(--ba-navy)]" style={revealDelay(1)}>
             {t("landing.safeMethod.heading")}{" "}
             <span className="ba-grad-text whitespace-nowrap">
               <RegisteredText text="S.A.F.E.®" />
             </span>
           </h2>
-          <p className="ba-rv mb-0 mt-2.5" style={revealDelay(2)}>
-            <span className="ba-serif text-[clamp(20px,1.9vw,27px)] leading-[1.15] text-[var(--ba-wine)]">{t("landing.safeMethod.criteriaLine")}</span>
+          <p className="ba-rv mb-0 mt-[15px]" style={revealDelay(2)}>
+            <span className="ba-serif text-[clamp(24px,2.67vw,36px)] leading-[1.12] text-[var(--ba-wine)]">{t("landing.safeMethod.criteriaLine")}</span>
           </p>
-          <p className="ba-lead ba-rv mx-auto mb-0 mt-3 text-balance max-w-[500px]" style={revealDelay(3)}>
+          <p className="ba-lead ba-rv mx-auto mb-0 mt-3.5 text-balance max-w-[530px]" style={revealDelay(3)}>
             {t("landing.safeMethod.desc1")} {t("landing.safeMethod.desc2")}
           </p>
         </header>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-[11px] sm:gap-[15px] lg:grid-cols-4">
           {PILLARS.map((pillar, index) => (
             <PillarCard key={pillar.key} pillar={pillar} order={index + 1} title={t(`landing.safeMethod.pillars.${pillar.key}.title`)}>
               {t(`landing.safeMethod.pillars.${pillar.key}.description`)}
@@ -145,11 +145,11 @@ const SAFEMethodSection = memo(() => {
 
         {/* Fecho do método */}
         <div
-          className="ba-rv relative mt-2.5 flex flex-col items-start gap-5 overflow-hidden rounded-[18px] px-5 py-6 text-white shadow-[0_30px_70px_-28px_rgba(144,36,52,0.6),inset_0_1px_0_rgba(255,255,255,0.25)] [background:linear-gradient(120deg,var(--ba-wine)_0%,#6d2350_38%,var(--ba-blue)_100%)] sm:mt-3.5 sm:rounded-[22px] sm:px-7 sm:py-7 lg:flex-row lg:items-center lg:justify-between lg:gap-10"
+          className="ba-rv relative mt-[11px] flex flex-col items-start gap-6 overflow-hidden rounded-[20px] px-5.5 py-7 text-white shadow-[0_30px_70px_-28px_rgba(144,36,52,0.6),inset_0_1px_0_rgba(255,255,255,0.25)] [background:linear-gradient(120deg,var(--ba-wine)_0%,#6d2350_38%,var(--ba-blue)_100%)] sm:mt-[15px] sm:rounded-[26px] sm:px-8.5 sm:py-9 lg:flex-row lg:items-center lg:justify-between lg:gap-11"
           style={revealDelay(2)}
         >
           <div aria-hidden="true" className="ba-lines opacity-70" />
-          <p className="ba-quote relative m-0 max-w-[560px]">
+          <p className="ba-quote relative m-0 max-w-[640px]">
             {t("landing.safeMethod.closingBefore")} <span className="ba-serif text-[1.14em]">{t("landing.safeMethod.closingBold")}</span>
             {t("landing.safeMethod.closingAfter")}
           </p>

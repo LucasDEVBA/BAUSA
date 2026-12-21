@@ -22,13 +22,13 @@ const HeroStage = () => {
   const { t } = useLanguage();
 
   return (
-    <div className="relative h-[350px] sm:h-[460px] lg:h-[min(500px,64svh)] lg:min-h-[420px]" data-tilt-stage>
+    <div className="relative h-[390px] sm:h-[510px] lg:h-[min(570px,68svh)] lg:min-h-[470px]" data-tilt-stage>
       <figure
-        className="ba-glass ba-rise-scale absolute inset-[0_0_34px_24px] m-0 overflow-hidden rounded-[22px] p-1.5 sm:inset-[0_0_42px_38px] sm:rounded-[26px] sm:p-2"
+        className="ba-glass ba-rise-scale absolute inset-[0_0_36px_26px] m-0 overflow-hidden rounded-[24px] p-[6px] sm:inset-[0_0_48px_42px] sm:rounded-[30px] sm:p-[9px]"
         style={revealDelay(1)}
         data-depth="6"
       >
-        <div className="relative h-full w-full overflow-hidden rounded-[17px] sm:rounded-[19px]">
+        <div className="relative h-full w-full overflow-hidden rounded-[20px] sm:rounded-[22px]">
           <img
             src={HERO_IMAGE_URL}
             alt={t("landing.hero.imgAlt")}
@@ -40,57 +40,57 @@ const HeroStage = () => {
           />
           <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,35,87,0.1)_40%,rgba(10,26,69,0.78)_100%),linear-gradient(90deg,rgba(31,63,163,0.2),transparent_45%)]" />
           {/* Quem somos: a marca que abria o hero agora assina a foto do campus */}
-          <div className="absolute bottom-[62px] right-3.5 h-[50px] w-[92px] overflow-hidden sm:bottom-[78px] sm:right-6 sm:h-[68px] sm:w-[126px]">
+          <div className="absolute bottom-[70px] right-3.5 h-[55px] w-[103px] overflow-hidden sm:bottom-[92px] sm:right-6.5 sm:h-[76px] sm:w-[142px]">
             <Image
               src={logoWhite}
               alt="Bolsa Atleta USA"
-              width={146}
+              width={165}
               loading="eager"
-              className="absolute left-[-7px] top-[-9px] h-auto w-[106px] max-w-none sm:left-[-10px] sm:top-[-12px] sm:w-[146px]"
+              className="absolute left-[-8px] top-[-10px] h-auto w-[119px] max-w-none sm:left-[-12px] sm:top-[-14px] sm:w-[165px]"
             />
           </div>
         </div>
       </figure>
 
       <div
-        className="ba-glass ba-rise-scale ba-float-b absolute -right-3 -top-5 z-[1] hidden aspect-[9/16] w-[clamp(88px,7.4vw,108px)] rounded-[18px] p-[5px] sm:block"
+        className="ba-glass ba-rise-scale ba-float-b absolute -right-[13px] -top-6 z-[1] hidden aspect-[9/16] w-[clamp(100px,8.7vw,124px)] rounded-[20px] p-[6px] sm:block"
         style={revealDelay(3)}
         data-depth="18"
       >
-        <Image src={athleteLiz} alt="Liz Valverde" sizes="108px" className="h-full w-full rounded-[13px] object-cover" />
+        <Image src={athleteLiz} alt="Liz Valverde" sizes="124px" className="h-full w-full rounded-[15px] object-cover" />
       </div>
 
       <div
-        className="ba-glass ba-rise-scale ba-float-a absolute bottom-0 left-0 z-[3] aspect-[9/16] w-[94px] rounded-[16px] p-1 sm:w-[clamp(124px,10.8vw,156px)] sm:rounded-[18px] sm:p-[5px]"
+        className="ba-glass ba-rise-scale ba-float-a absolute bottom-0 left-0 z-[3] aspect-[9/16] w-[104px] rounded-[17px] p-[4px] sm:w-[clamp(136px,12.9vw,180px)] sm:rounded-[20px] sm:p-[6px]"
         style={revealDelay(2)}
         data-depth="22"
       >
         {/* A arte traz uma faixa com o sobrenome cortado no pé; o zoom a partir do topo a deixa fora */}
-        <div className="h-full w-full overflow-hidden rounded-[12px] sm:rounded-[13px]">
+        <div className="h-full w-full overflow-hidden rounded-[13px] sm:rounded-[15px]">
           <Image
             src={benjamin}
             alt="Benjamin Bertolucci"
-            sizes="(max-width: 640px) 98px, 164px"
+            sizes="(max-width: 640px) 108px, 190px"
             className="h-full w-full origin-top scale-[1.05] object-cover"
           />
         </div>
       </div>
 
       <div
-        className="ba-glass ba-rise absolute bottom-3 right-[-4px] z-[4] flex max-w-[196px] items-center gap-2.5 rounded-[14px] !bg-white/[0.92] px-3 py-2.5 sm:right-[-10px] sm:max-w-[226px] sm:gap-3 sm:rounded-2xl sm:px-3.5 sm:py-3"
+        className="ba-glass ba-rise absolute bottom-3 right-[-4px] z-[4] flex max-w-[204px] items-center gap-2.5 rounded-[15px] !bg-white/[0.92] px-[12px] py-[10px] sm:right-[-11px] sm:max-w-[252px] sm:gap-[13px] sm:rounded-[18px] sm:px-[16px] sm:py-3.5"
         style={revealDelay(4)}
         data-depth="30"
       >
-        <span className="grid h-8 w-8 flex-none place-items-center rounded-[10px] bg-[linear-gradient(140deg,var(--ba-blue-2),var(--ba-blue)_60%,var(--ba-navy))] shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_10px_20px_-8px_rgba(31,63,163,0.7)] sm:h-9 sm:w-9 sm:rounded-[11px]">
-          <ShieldCheck className="h-4 w-4 text-white sm:h-[18px] sm:w-[18px]" aria-hidden="true" />
+        <span className="grid h-8.5 w-8.5 flex-none place-items-center rounded-[10px] bg-[linear-gradient(140deg,var(--ba-blue-2),var(--ba-blue)_60%,var(--ba-navy))] shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_10px_20px_-8px_rgba(31,63,163,0.7)] sm:h-[40px] sm:w-[40px] sm:rounded-[12px]">
+          <ShieldCheck className="h-[17px] w-[17px] text-white sm:h-[20px] sm:w-[20px]" aria-hidden="true" />
         </span>
-        <b className="font-[family-name:var(--ba-display)] text-[12px] font-semibold leading-[1.25] tracking-[-0.01em] text-[var(--ba-navy)] sm:text-[13px]">
+        <b className="font-[family-name:var(--ba-display)] text-[12.5px] font-semibold leading-[1.25] tracking-[-0.013em] text-[var(--ba-navy)] sm:text-[14.5px]">
           {t("landing.hero.activeTracking")}
         </b>
       </div>
 
       <div
-        className="ba-glass ba-rise absolute left-0 top-4 z-[4] flex items-center gap-2.5 rounded-[14px] !bg-white/[0.92] px-2.5 py-2 sm:left-[-4px] sm:top-[30px] sm:rounded-2xl sm:py-2.5 sm:pl-2.5 sm:pr-3.5"
+        className="ba-glass ba-rise absolute left-0 top-4.5 z-[4] flex items-center gap-[11px] rounded-[16px] !bg-white/[0.92] px-[11px] py-[9px] sm:left-[-5px] sm:top-[34px] sm:rounded-[18px] sm:py-3 sm:pl-3 sm:pr-[15px]"
         style={revealDelay(5)}
         data-depth="26"
       >
@@ -98,7 +98,7 @@ const HeroStage = () => {
           {SAFE_LETTERS.map((letter) => (
             <i
               key={letter}
-              className={`grid h-[22px] w-[22px] place-items-center rounded-[7px] font-[family-name:var(--ba-display)] text-[11px] font-bold not-italic text-white sm:h-6 sm:w-6 sm:text-xs ${
+              className={`grid h-[24px] w-[24px] place-items-center rounded-[8px] font-[family-name:var(--ba-display)] text-[12px] font-bold not-italic text-white sm:h-[28px] sm:w-[28px] sm:text-[13.5px] ${
                 letter === "F"
                   ? "bg-[linear-gradient(150deg,var(--ba-wine-2),var(--ba-wine))]"
                   : "bg-[linear-gradient(150deg,#3d61c8,var(--ba-blue))]"
@@ -108,7 +108,7 @@ const HeroStage = () => {
             </i>
           ))}
         </span>
-        <b className="hidden whitespace-nowrap font-[family-name:var(--ba-display)] text-[12.5px] font-semibold tracking-[-0.01em] text-[var(--ba-navy)] sm:block">
+        <b className="hidden whitespace-nowrap font-[family-name:var(--ba-display)] text-[13px] font-semibold tracking-[-0.01em] text-[var(--ba-navy)] sm:block">
           {t("landing.founder.credentials.safe")}
         </b>
       </div>
@@ -124,8 +124,8 @@ const HeroSection = memo(() => {
       {/* A malha some aos poucos no fim: a seção seguinte começa no fundo liso, sem linha na emenda */}
       <MeshBackground grid className="[mask-image:linear-gradient(180deg,#000_calc(100%_-_180px),transparent)]" />
 
-      <div className="ba-wrap relative z-[2] grid items-center gap-8 pb-10 pt-[88px] sm:pb-14 lg:min-h-[min(100svh,740px)] lg:grid-cols-[1.02fr_1fr] lg:gap-[clamp(32px,4.4vw,64px)] lg:pt-[104px]">
-        <div className="max-w-[560px]">
+      <div className="ba-wrap relative z-[2] grid items-center gap-[36px] pb-11 pt-[92px] sm:pb-15 lg:min-h-[min(100svh,790px)] lg:grid-cols-[1.02fr_1fr] lg:gap-[clamp(30px,4.2vw,64px)] lg:pt-[110px]">
+        <div className="max-w-[620px]">
           <h1
             id="hero-title"
             className="ba-display ba-h1 ba-rise m-0 text-[var(--ba-navy)]"
@@ -137,11 +137,11 @@ const HeroSection = memo(() => {
             </span>
           </h1>
 
-          <p className="ba-lead ba-rise mt-4 max-w-[460px] sm:mt-5" style={revealDelay(1)}>
+          <p className="ba-lead ba-rise mt-4.5 max-w-[500px] sm:mt-6" style={revealDelay(1)}>
             {t("landing.hero.sub1")} {t("landing.hero.sub2")} {t("landing.hero.sub3")}
           </p>
 
-          <div className="ba-rise mt-6 flex flex-col gap-2.5 sm:mt-7 sm:flex-row sm:flex-wrap sm:gap-3" style={revealDelay(2)}>
+          <div className="ba-rise mt-6.5 flex flex-col gap-2.5 sm:mt-8 sm:flex-row sm:flex-wrap sm:gap-3" style={revealDelay(2)}>
             <BrandCta source="hero">{t("landing.hero.cta")}</BrandCta>
             <BrandCta href="#o-que-e" variant="ghost">
               {t("landing.hero.learnMore")}

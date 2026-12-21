@@ -28,22 +28,22 @@ const Header = memo(() => {
       <div ref={sentinelRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-10 w-px" />
       <header className="pointer-events-none fixed inset-x-0 top-[max(10px,env(safe-area-inset-top))] z-50 px-[var(--ba-gutter)] sm:top-[max(14px,env(safe-area-inset-top))] print:hidden">
         <div
-          className={`ba-glass pointer-events-auto mx-auto flex h-[54px] max-w-[1120px] items-center justify-between gap-4 rounded-full pl-3.5 pr-2 transition-[background-color] duration-500 sm:h-[58px] sm:pl-4 sm:pr-[7px] ${
+          className={`ba-glass pointer-events-auto mx-auto flex h-[56px] max-w-[1180px] items-center justify-between gap-4 rounded-full pl-3.5 pr-2 transition-[background-color] duration-500 sm:h-[62px] sm:pl-4.5 sm:pr-[8px] ${
             scrolled ? "!bg-white/[0.86]" : ""
           }`}
         >
           <Link
             href="/"
             aria-label="Bolsa Atleta USA"
-            className="relative block h-[42px] w-[80px] flex-none overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ba-blue-2)] sm:h-12 sm:w-[91px]"
+            className="relative block h-[45px] w-[85px] flex-none overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ba-blue-2)] sm:h-[52px] sm:w-[99px]"
           >
             {/* O arquivo do logo tem margem interna; o recorte por CSS evita redesenhar a marca */}
             <Image
               src={logoHorizontal}
               alt="Bolsa Atleta USA"
-              width={104}
+              width={114}
               loading="eager"
-              className="absolute -left-1.5 -top-2 h-auto w-[92px] max-w-none sm:-left-[7px] sm:-top-[9px] sm:w-[104px]"
+              className="absolute -left-[7px] -top-2 h-auto w-[98px] max-w-none sm:-left-2 sm:-top-2.5 sm:w-[114px]"
             />
           </Link>
 
@@ -55,7 +55,7 @@ const Header = memo(() => {
             <Link
               href="/forms"
               onClick={() => trackCtaClick("header")}
-              className="ba-btn ba-btn-primary hidden !min-h-[44px] !px-5 !py-0 !text-[13.5px] sm:inline-flex"
+              className="ba-btn ba-btn-primary hidden !min-h-[46px] !px-5 !py-0 !text-[14px] sm:inline-flex"
             >
               {t("header.contact")}
             </Link>
