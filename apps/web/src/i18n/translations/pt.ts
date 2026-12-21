@@ -253,6 +253,7 @@ export const pt = {
   landing: {
     brandName: "Bolsa Atleta USA",
     eeiName: "Educação Esportiva Inteligente®",
+    closeVideo: "Fechar vídeo",
     common: {
       swipeHint: "Deslize para ver mais",
     },

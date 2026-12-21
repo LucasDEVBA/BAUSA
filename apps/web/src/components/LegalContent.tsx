@@ -1,7 +1,10 @@
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { Link } from "@/i18n/navigation";
+import { brandFontVariables } from "@/lib/brand-fonts";
 import type { DocumentoLegal } from "@/content/legal";
+
+import "@/styles/brand.css";
 
 interface LegalContentProps {
   doc: DocumentoLegal;
@@ -19,7 +22,7 @@ interface LegalContentProps {
  */
 export default function LegalContent({ doc, outroDoc }: LegalContentProps) {
   return (
-    <div className="min-h-screen bg-background font-sans">
+    <div className={`ba-page min-h-screen ${brandFontVariables}`}>
       <Header />
 
       <main className="px-4 pt-28 pb-16 sm:pt-32 sm:pb-24">
@@ -73,7 +76,7 @@ export default function LegalContent({ doc, outroDoc }: LegalContentProps) {
         </article>
       </main>
 
-      <Footer />
+      <Footer variant="standalone" />
     </div>
   );
 }

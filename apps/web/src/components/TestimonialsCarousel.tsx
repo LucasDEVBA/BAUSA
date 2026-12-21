@@ -1,18 +1,20 @@
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
-import { useScrollReveal, revealClass } from "@/hooks/useScrollReveal";
-import { Play, X, Users, ChevronRight } from "lucide-react";
+import Image from "next/image";
+import { ChevronRight } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import useEmblaCarousel from "embla-carousel-react";
 import { useLanguage } from "@/i18n";
-import logoWhite from "@/assets/logo-white.png";
 import logoSpire from "@/assets/logo-spireAcademy.png";
 import logoMontverde from "@/assets/logo-montverdeAcademy.png";
 import athleteIsadora from "@/assets/athlete-isadora.jpeg";
 import logoBenfica from "@/assets/academys/logoBenficaCard.png";
 import benjamin from "@/assets/benjamin.jpeg";
 import athleteLiz from "@/assets/athlete-liz.jpeg";
+import Eyebrow from "./brand/Eyebrow";
+import { revealDelay } from "./brand/revealDelay";
+import { CloseVideoButton, PlayBadge, PosterProgress, RecBadge } from "./brand/VideoPosterUi";
 
 const videoTestimonials = [
   {
@@ -53,138 +55,80 @@ interface TestimonialCardProps {
 
 const TestimonialCard = ({ testimonial, isPlaying, onPlay, onClose }: TestimonialCardProps) => {
   const { t } = useLanguage();
-
-  const handlePlayClick = () => {
-    onPlay();
-  };
-
-  const handleClose = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    onClose();
-  };
+  const videoLabel = `${t("landing.testimonials.videoTitle")} ${testimonial.name}`;
 
   return (
-    <div className="athlete-testimonial-card flex-shrink-0 w-full max-w-[280px] sm:max-w-[320px] md:max-w-[360px] group flex flex-col mx-auto">
-      {/* Video Container with Fixed Aspect Ratio */}
-      <div className="relative w-full" style={{ aspectRatio: '9/16' }}>
-        <div className="absolute inset-0 rounded-xl sm:rounded-2xl overflow-hidden cursor-pointer bg-[hsl(var(--navy-deep))] shadow-2xl border border-white/5">
-          {!isPlaying ? (
-            <div className="absolute inset-0">
-              {/* Thumbnail Image */}
-              <img
-                src={testimonial.thumbnail.src}
-                alt={testimonial.name}
-                className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                loading="lazy"
-                decoding="async"
-              />
+    <article className="ba-glass-dark mx-auto w-full max-w-[280px] rounded-[30px] p-2 sm:max-w-[320px] md:max-w-[360px] md:rounded-[36px] md:p-2.5">
+      <div className="relative aspect-[9/16] w-full overflow-hidden rounded-[23px] bg-[var(--ba-navy-2)] md:rounded-[27px]">
+        {isPlaying ? (
+          <>
+            <iframe
+              src={`https://www.youtube.com/embed/${testimonial.youtubeId}?autoplay=1&rel=0`}
+              title={videoLabel}
+              className="absolute inset-0 h-full w-full border-0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
+            <CloseVideoButton label={t("landing.closeVideo")} onClose={onClose} />
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={onPlay}
+            aria-label={videoLabel}
+            className="group absolute inset-0 block h-full w-full cursor-pointer text-left focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-white"
+          >
+            <Image
+              src={testimonial.thumbnail}
+              alt=""
+              fill
+              sizes="(max-width: 767px) 280px, 360px"
+              className="object-cover transition-transform duration-700 [transition-timing-function:var(--ba-ease)] group-hover:scale-[1.04]"
+            />
+            <span aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(180deg,rgba(10,26,69,0.2)_0%,rgba(10,26,69,0)_30%,rgba(10,26,69,0.9)_92%)]" />
+            <span aria-hidden="true" className="absolute left-3.5 top-3.5">
+              <RecBadge />
+            </span>
+            <PlayBadge className="absolute left-1/2 top-1/2 !h-16 !w-16 -translate-x-1/2 -translate-y-1/2" />
 
-              {/* Bottom Gradient Overlay - More Intense */}
-              <div className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-[hsl(var(--navy-deep))] via-[hsl(var(--navy-deep)/0.85)] to-transparent" />
-
-              {/* Video Interface Elements Overlay */}
-              <div
-                className="absolute inset-0 p-3 sm:p-5 pb-[70px] sm:pb-[80px] flex flex-col justify-between cursor-pointer"
-                onClick={handlePlayClick}
-              >
-                {/* Top: REC Indicator */}
-                <div className="flex items-center justify-start">
-                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-black/40 backdrop-blur-md border border-white/10">
-                    <div className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                    <span className="text-[9px] font-bold text-white tracking-widest uppercase">REC</span>
-                  </div>
-                </div>
-
-                {/* Bottom Overlay Info (Just Play Indicator for now, Info is in Footer) */}
-                <div className="flex justify-end p-0.5 sm:p-1">
-                  <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-r from-[hsl(var(--burgundy))] to-[hsl(var(--burgundy-glow))] border border-white/20 flex items-center justify-center flex-shrink-0 group-hover:scale-110 group-hover:shadow-lg group-hover:shadow-[hsl(var(--burgundy)/0.4)] transition-all duration-300">
-                    <Play className="w-3.5 h-3.5 sm:w-3.5 sm:h-3.5 text-white fill-current ml-0.5" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Video Progress Bar - Sits just above the footer */}
-              <div className="absolute bottom-[66px] sm:bottom-[76px] left-0 right-0 px-3.5 sm:px-4">
-                <div className="relative h-1 w-full bg-white/20 rounded-full overflow-hidden">
-                  <motion.div
-                    initial={{ width: "45%" }}
-                    whileHover={{ width: "100%" }}
-                    transition={{ duration: 0.5 }}
-                    className="absolute inset-y-0 left-0 bg-gradient-to-r from-[hsl(var(--navy-light))] to-[hsl(var(--burgundy-glow))] rounded-full"
-                  />
-                </div>
-              </div>
-
-              {/* Footer Info Bar - Restored logic with white background */}
-              <div className="absolute bottom-0 left-0 right-0 p-3.5 sm:p-4 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-lg">
-                <div className="flex items-center justify-between gap-3">
-                  {/* Left: Logo + Athlete Info */}
-                  <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
-                    <img
-                      src={logoWhite.src}
-                      alt="BSA"
-                      className="h-8 sm:h-8 w-auto object-contain flex-shrink-0 brightness-0 opacity-90"
-                    />
-                    <div className="w-px h-8 sm:h-8 bg-slate-200 flex-shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-[12px] sm:text-[13px] md:text-sm font-bold text-[hsl(var(--navy-deep))] leading-tight truncate">
-                        {testimonial.name}
-                      </h3>
-                      <p className="text-[10px] sm:text-[10px] md:text-xs text-slate-500 leading-tight">
-                        {testimonial.age} {t("landing.testimonials.ageSuffix")}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Right: School Logo */}
-                  <div className="w-10 h-10 sm:w-11 sm:h-11 md:w-11 md:h-11 rounded-lg bg-white p-1.5 flex items-center justify-center flex-shrink-0 shadow-md border border-slate-200/80">
-                    <img
-                      src={testimonial.schoolLogo.src}
-                      alt={testimonial.school}
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="absolute inset-0 bg-black">
-              {/* YouTube Embed */}
-              <iframe
-                src={`https://www.youtube.com/embed/${testimonial.youtubeId}?autoplay=1&rel=0`}
-                title={`${t("landing.testimonials.videoTitle")} ${testimonial.name}`}
-                className="absolute inset-0 w-full h-full"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              />
-
-              {/* Close Button */}
-              <button
-                onClick={handleClose}
-                className="absolute top-2 right-2 sm:top-3 sm:right-3 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/70 backdrop-blur-sm flex items-center justify-center hover:bg-black/90 transition-colors border border-white/10"
-              >
-                <X className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-white" />
-              </button>
-            </div>
-          )}
-
-          {/* Premium Border Glow on Hover - BLUE */}
-          <div className="absolute inset-0 rounded-xl sm:rounded-2xl border border-[hsl(var(--navy-light)/0)] group-hover:border-[hsl(var(--navy-light)/0.5)] transition-colors pointer-events-none" />
-        </div>
+            <span className="absolute inset-x-3 bottom-3 block sm:inset-x-3.5 sm:bottom-3.5">
+              <span aria-hidden="true" className="mb-3 block px-1">
+                <PosterProgress start="45%" />
+              </span>
+              <span className="ba-glass flex items-center gap-3 rounded-[18px] !bg-white/[0.92] p-2.5 pl-3.5">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-[family-name:var(--ba-display)] text-[14.5px] font-semibold leading-tight tracking-[-0.02em] text-[var(--ba-navy)]">
+                    {testimonial.name}
+                  </span>
+                  <span className="mt-0.5 block text-[12px] font-medium text-[var(--ba-ink-3)]">
+                    {testimonial.age} {t("landing.testimonials.ageSuffix")}
+                  </span>
+                </span>
+                <span className="relative h-11 w-11 flex-none overflow-hidden rounded-xl bg-white shadow-[inset_0_0_0_1px_var(--ba-stroke),var(--ba-shadow-sm)]">
+                  <Image src={testimonial.schoolLogo} alt={testimonial.school} fill sizes="44px" className="object-contain p-1.5" />
+                </span>
+              </span>
+            </span>
+          </button>
+        )}
       </div>
-    </div >
+    </article>
   );
 };
 
+// Leque: laterais inclinadas, a do meio à frente. No hover cada cartão se endireita
+const DESKTOP_POSE = [
+  "lg:translate-y-5 lg:-rotate-[2.5deg] lg:hover:rotate-0",
+  "lg:-translate-y-3 lg:scale-[1.03]",
+  "lg:translate-y-5 lg:rotate-[2.5deg] lg:hover:rotate-0",
+];
+
 const CarouselDots = ({ count, active }: { count: number; active: number }) => (
-  <div className="flex justify-center gap-2 mt-6 md:hidden">
+  <div className="mt-6 flex justify-center gap-2 md:hidden">
     {Array.from({ length: count }).map((_, i) => (
       <div
         key={i}
-        className={`h-1.5 rounded-full transition-all duration-300 ${i === active
-          ? "w-6 bg-[hsl(var(--navy-light))]"
-          : "w-1.5 bg-white/20"
-          }`}
+        className={`h-1.5 rounded-full transition-all duration-300 ${i === active ? "w-6 bg-[linear-gradient(90deg,#fff,#b8caf7)]" : "w-1.5 bg-white/25"}`}
       />
     ))}
   </div>
@@ -192,7 +136,6 @@ const CarouselDots = ({ count, active }: { count: number; active: number }) => (
 
 const TestimonialsCarousel = () => {
   const { t } = useLanguage();
-  const headerReveal = useScrollReveal();
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [showHint, setShowHint] = useState(true);
@@ -244,67 +187,47 @@ const TestimonialsCarousel = () => {
   };
 
   return (
-    <section className="relative py-16 sm:py-24 md:py-32 overflow-hidden touch-pan-y">
-      {/* Background */}
-      <div className="absolute inset-0 bg-gradient-to-br from-[hsl(var(--navy-deep))] via-[hsl(var(--navy-medium))] to-[hsl(var(--navy-deep))]" />
-      <div className="absolute inset-0">
-        <div className="absolute top-1/2 left-1/4 w-[400px] h-[400px] bg-[hsl(var(--burgundy)/0.08)] rounded-full blur-[120px]" />
-        <div className="absolute bottom-0 right-1/4 w-[300px] h-[300px] bg-[hsl(var(--navy-light)/0.1)] rounded-full blur-[100px]" />
-      </div>
-      <div className="absolute inset-0 opacity-[0.02]">
-        <div
-          className="absolute inset-0"
-          style={{
-            backgroundImage: `radial-gradient(circle at 2px 2px, white 1px, transparent 0)`,
-            backgroundSize: '48px 48px',
-          }}
-        />
-      </div>
+    <section
+      className="ba-dark relative isolate touch-pan-y overflow-hidden rounded-[clamp(28px,4vw,56px)] py-[clamp(72px,9vw,128px)]"
+      aria-labelledby="depoimentos-title"
+    >
+      <div aria-hidden="true" className="ba-glow left-[-180px] top-[-120px] h-[460px] w-[460px] animate-[ba-drift1_30s_ease-in-out_infinite_alternate] bg-[rgba(71,107,192,0.5)] sm:h-[620px] sm:w-[620px]" />
+      <div aria-hidden="true" className="ba-glow bottom-[-160px] right-[-160px] h-[380px] w-[380px] animate-[ba-drift3_34s_ease-in-out_infinite_alternate] bg-[rgba(144,36,52,0.5)] sm:h-[560px] sm:w-[560px]" />
+      <div aria-hidden="true" className="ba-lines" />
 
-      <div className="container mx-auto px-4 sm:px-6 relative z-10">
-        {/* Header */}
-        <div
-          ref={headerReveal.ref}
-          className={`${revealClass(headerReveal.isRevealed)} text-center mb-12 sm:mb-16`}
-        >
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/5 backdrop-blur-sm border border-white/10 mb-5 sm:mb-6">
-            <Users className="w-4 h-4 text-white/80" />
-            <span className="text-xs sm:text-sm font-semibold text-white/80 tracking-wide">{t("landing.testimonials.badge")}</span>
-          </div>
-
-          <h2 className="text-[1.5rem] sm:text-3xl md:text-4xl lg:text-5xl font-bold text-white mb-3 sm:mb-6 leading-tight">
-            {t("landing.testimonials.title")}{" "}
-            <span className="text-gradient-on-dark">{t("landing.brandName")}</span>
+      <div className="ba-wrap relative z-[2]">
+        <header className="mx-auto mb-12 max-w-[920px] text-center sm:mb-16">
+          <Eyebrow tone="dark">{t("landing.testimonials.badge")}</Eyebrow>
+          <h2 id="depoimentos-title" className="ba-h2 ba-rv mt-6 text-balance !text-[clamp(32px,4.8vw,62px)]" style={revealDelay(1)}>
+            {t("landing.testimonials.title")} <span className="ba-serif ba-grad-text-dark text-[1.12em] leading-none">{t("landing.brandName")}</span>
           </h2>
-
-          <p className="text-[15px] sm:text-lg text-white/85 max-w-2xl mx-auto leading-relaxed px-2 sm:px-0">
+          <p className="ba-lead ba-rv mx-auto mt-5 text-balance max-w-[640px] !text-[rgba(232,238,255,0.84)]" style={revealDelay(2)}>
             {t("landing.testimonials.subtitle")}
           </p>
-        </div>
+        </header>
 
-        {/* Combined View: Conditional rendering to prevent duplicate audio bug */}
+        {/* Um layout por vez: dois montados tocariam o áudio em dobro */}
         {isDesktop ? (
-          <div className="grid grid-cols-3 gap-6 max-w-5xl mx-auto">
-            {videoTestimonials.map((testimonial) => (
-              <div key={testimonial.id}>
-                <TestimonialCard
-                  testimonial={testimonial}
-                  isPlaying={activeVideoId === testimonial.id}
-                  onPlay={() => handlePlay(testimonial.id)}
-                  onClose={handleClose}
-                />
+          <div className="mx-auto grid max-w-[1120px] grid-cols-3 gap-5 lg:gap-8 lg:pb-6">
+            {videoTestimonials.map((testimonial, index) => (
+              <div key={testimonial.id} className="ba-rv-scale" style={revealDelay(index + 1)}>
+                <div className={`transition-transform duration-700 [transition-timing-function:var(--ba-ease)] ${DESKTOP_POSE[index]}`}>
+                  <TestimonialCard
+                    testimonial={testimonial}
+                    isPlaying={activeVideoId === testimonial.id}
+                    onPlay={() => handlePlay(testimonial.id)}
+                    onClose={handleClose}
+                  />
+                </div>
               </div>
             ))}
           </div>
         ) : (
           <div className="md:hidden">
-            <div className="overflow-hidden touch-pan-y" ref={emblaRef}>
+            <div className="-mx-[var(--ba-gutter)] touch-pan-y overflow-hidden" ref={emblaRef}>
               <div className="flex touch-pan-y gap-4">
                 {videoTestimonials.map((testimonial) => (
-                  <div
-                    key={testimonial.id}
-                    className="flex-[0_0_280px] sm:flex-[0_0_320px] min-w-0 touch-pan-y"
-                  >
+                  <div key={testimonial.id} className="min-w-0 flex-[0_0_280px] touch-pan-y sm:flex-[0_0_320px]">
                     <TestimonialCard
                       testimonial={testimonial}
                       isPlaying={activeVideoId === testimonial.id}
@@ -318,21 +241,17 @@ const TestimonialsCarousel = () => {
 
             <CarouselDots count={videoTestimonials.length} active={selectedIndex} />
 
-            {/* Swipe Hint */}
             <AnimatePresence>
               {showHint && (
                 <motion.div
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -5 }}
-                  className="flex items-center justify-center gap-1.5 mt-4 text-white/65 text-xs"
+                  className="mt-4 flex items-center justify-center gap-1.5 text-xs font-medium text-white/70"
                 >
                   <span>{t("landing.testimonials.swipeHint")}</span>
-                  <motion.div
-                    animate={{ x: [0, 6, 0] }}
-                    transition={{ repeat: Infinity, duration: 1.5, ease: "easeInOut" }}
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
+                  <motion.div animate={{ x: [0, 6, 0] }} transition={{ repeat: Infinity, duration: 1.5, ease: "easeInOut" }}>
+                    <ChevronRight className="h-3.5 w-3.5" />
                   </motion.div>
                 </motion.div>
               )}

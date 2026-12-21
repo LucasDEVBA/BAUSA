@@ -1,86 +1,66 @@
 "use client";
 
 import { memo } from "react";
-import { ArrowRight, Sparkles } from "lucide-react";
-import { Link } from "@/i18n/navigation";
-import logoWatermark from "@/assets/logo-watermark.png";
+
 import { useLanguage } from "@/i18n";
-import { trackCtaClick } from "@/lib/tracking/events";
+import BrandCta from "./brand/BrandCta";
+import Eyebrow from "./brand/Eyebrow";
+import { revealDelay } from "./brand/revealDelay";
+
+const CAMPUS_IMAGE_URL = "/hero-campus.jpg";
 
 const FinalCTA = memo(() => {
   const { t } = useLanguage();
 
   return (
-    <section className="py-16 sm:py-28 md:py-36 relative overflow-hidden">
-      {/* Premium Dark Background */}
-      <div className="absolute inset-0 bg-gradient-to-br from-[hsl(var(--navy-deep))] via-[hsl(var(--navy-medium))] to-[hsl(var(--navy-deep))]" />
-
-      {/* Radial Glow */}
-      <div className="absolute inset-0">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-[hsl(var(--burgundy)/0.12)] rounded-full blur-[200px]" />
-      </div>
-
-      {/* Watermark Logos - Dark Premium (+50% size, +30% opacity) */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[5%] left-[3%] w-14 sm:w-20 md:w-28 opacity-[0.065] rotate-[-10deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[8%] right-[8%] w-16 sm:w-24 md:w-32 opacity-[0.072] rotate-[15deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[25%] left-[15%] w-12 sm:w-20 md:w-24 opacity-[0.052] rotate-[8deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[30%] right-[12%] w-14 sm:w-20 md:w-28 opacity-[0.065] rotate-[-12deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[50%] left-[5%] w-14 sm:w-20 md:w-28 opacity-[0.072] rotate-[20deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[55%] right-[5%] w-16 sm:w-24 md:w-32 opacity-[0.078] rotate-[-8deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute bottom-[30%] left-[25%] w-12 sm:w-20 md:w-24 opacity-[0.052] rotate-[-5deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute bottom-[25%] right-[20%] w-14 sm:w-20 md:w-28 opacity-[0.065] rotate-[10deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute bottom-[10%] left-[8%] w-14 sm:w-20 md:w-28 opacity-[0.072] rotate-[15deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute bottom-[5%] right-[35%] w-12 sm:w-20 md:w-24 opacity-[0.052] rotate-[-10deg]" />
-      </div>
-
-      {/* Subtle Pattern */}
-      <div className="absolute inset-0 opacity-[0.03]">
-        <div
-          className="absolute inset-0"
-          style={{
-            backgroundImage: `radial-gradient(circle at 2px 2px, white 1px, transparent 0)`,
-            backgroundSize: '40px 40px'
-          }}
+    <section
+      className="ba-dark relative isolate overflow-hidden rounded-t-[clamp(28px,4vw,56px)] pb-[clamp(56px,7vw,96px)] pt-[clamp(72px,9vw,128px)]"
+      aria-labelledby="final-cta-title"
+    >
+      {/* O campus do hero volta tingido de navy: a página termina onde a jornada começou */}
+      <div aria-hidden="true" className="absolute inset-0 -z-[1]">
+        <img
+          src={CAMPUS_IMAGE_URL}
+          alt=""
+          width={1920}
+          height={1088}
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover object-[50%_40%] opacity-[0.34]"
         />
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(10,26,69,0.74)_0%,rgba(10,26,69,0.86)_55%,var(--ba-navy-2)_100%)]" />
       </div>
+      <div aria-hidden="true" className="ba-glow left-[-160px] top-[-120px] h-[420px] w-[420px] animate-[ba-drift1_30s_ease-in-out_infinite_alternate] bg-[rgba(71,107,192,0.5)] sm:h-[560px] sm:w-[560px]" />
+      <div aria-hidden="true" className="ba-glow bottom-[8%] right-[-200px] h-[340px] w-[340px] animate-[ba-drift3_34s_ease-in-out_infinite_alternate] bg-[rgba(144,36,52,0.5)] opacity-70 sm:right-[-140px] sm:h-[520px] sm:w-[520px] sm:opacity-100" />
+      <div aria-hidden="true" className="ba-lines" />
+      {/* Funde o fim da seção no navy do rodapé: sem isso o halo bordô termina num corte reto */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-[clamp(120px,16vw,240px)] bg-[linear-gradient(180deg,transparent,var(--ba-navy-2))]" />
 
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="max-w-3xl mx-auto text-center">
-          {/* Premium Badge */}
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/5 backdrop-blur-sm border border-white/10 mb-8 sm:mb-10">
-            <Sparkles className="w-4 h-4 text-[hsl(var(--burgundy-glow))]" />
-            <span className="text-xs sm:text-sm font-medium text-white/80">{t("landing.finalCTA.badge")}</span>
-          </div>
+      <div className="ba-wrap relative z-[2]">
+        <div className="ba-glass-dark ba-rv-scale relative mx-auto max-w-[980px] overflow-hidden rounded-[28px] px-5 py-12 text-center sm:rounded-[40px] sm:px-[clamp(32px,6vw,88px)] sm:py-[clamp(56px,7vw,92px)]">
+          {/* Luz especular no topo: reforça a leitura de vidro sobre o escuro */}
+          <div aria-hidden="true" className="absolute inset-x-[12%] top-0 h-px bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.7),transparent)]" />
+          <div aria-hidden="true" className="ba-glow left-1/2 top-[-140px] h-[280px] w-[520px] -translate-x-1/2 bg-[rgba(169,192,242,0.22)]" />
 
-          {/* Main Headline */}
-          <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-white leading-tight mb-10 sm:mb-14">
+          <Eyebrow tone="dark">{t("landing.finalCTA.badge")}</Eyebrow>
+
+          <h2
+            id="final-cta-title"
+            className="ba-display ba-rv relative mx-auto mb-9 mt-7 max-w-[780px] text-balance text-[clamp(36px,6.2vw,80px)] !leading-[1.02] sm:mb-11"
+            style={revealDelay(2)}
+          >
             {t("landing.finalCTA.title1")}{" "}
-            <span className="text-gradient-on-dark">
-              {t("landing.finalCTA.title2")}
-            </span>
-            .
+            <span className="ba-serif ba-grad-text-dark text-[1.12em] leading-[0.9]">{t("landing.finalCTA.title2")}</span>.
           </h2>
 
-          {/* Main CTA Button */}
-          <div>
-            <Link
-              href="/forms"
-              onClick={() => trackCtaClick("final")}
-              className="group relative inline-flex items-center gap-3 sm:gap-4 px-8 sm:px-12 md:px-16 py-4 sm:py-5 md:py-6 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[hsl(var(--burgundy))] to-[hsl(var(--burgundy-glow))] text-white font-bold text-base sm:text-lg md:text-xl shadow-2xl hover:shadow-[0_0_60px_hsl(var(--burgundy)/0.5)] transition-all duration-500 hover:-translate-y-1"
-            >
-              <span>{t("landing.finalCTA.cta")}</span>
-              <ArrowRight className="w-5 h-5 sm:w-6 sm:h-6 group-hover:translate-x-2 transition-transform" />
-
-              {/* Glow Effect */}
-              <div className="absolute inset-0 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[hsl(var(--burgundy))] to-[hsl(var(--burgundy-glow))] blur-xl opacity-40 group-hover:opacity-60 transition-opacity -z-10" />
-            </Link>
+          <div className="ba-rv relative flex flex-col items-center gap-6" style={revealDelay(3)}>
+            <BrandCta variant="light" source="final" className="!min-h-[60px] !px-8 !text-[16px] sm:!min-h-[64px] sm:!px-10 sm:!text-[17px]">
+              {t("landing.finalCTA.cta")}
+            </BrandCta>
+            <p className="m-0 max-w-[440px] text-balance text-[13.5px] font-medium leading-[1.5] text-[rgba(232,238,255,0.8)]">
+              {t("landing.finalCTA.note")}
+            </p>
           </div>
-
-          {/* Subtle bottom note */}
-          <p className="mt-6 sm:mt-8 text-white/50 text-xs">
-            {t("landing.finalCTA.note")}
-          </p>
         </div>
       </div>
     </section>

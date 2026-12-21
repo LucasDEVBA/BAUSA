@@ -51,6 +51,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       description,
       images: [{ url: SEO_DEFAULTS.ogImage, alt: SEO_DEFAULTS.ogImageAlt }],
     },
+    // Barra do navegador no celular acompanha o fundo claro da LP
+    other: { "theme-color": "#f5f7fb" },
     keywords:
       "bolsa atleta, bolsa esportiva, universidade americana, NCAA, estudar nos EUA, atleta universitário, high school EUA, educação esportiva",
   };

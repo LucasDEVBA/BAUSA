@@ -1,38 +1,68 @@
 "use client";
 
-import { memo } from "react";
-import { Link } from "@/i18n/navigation";
+import { memo, useEffect, useRef, useState } from "react";
+import Image from "next/image";
+
 import logoHorizontal from "@/assets/logo-horizontal.png";
-import LanguageSelector from "./LanguageSelector";
 import { useLanguage } from "@/i18n";
+import { Link } from "@/i18n/navigation";
 import { trackCtaClick } from "@/lib/tracking/events";
+import LanguageSelector from "./LanguageSelector";
 
 const Header = memo(() => {
   const { t } = useLanguage();
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+
+  // A pílula ganha opacidade depois que o topo da página sai da tela
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(([entry]) => setScrolled(!entry.isIntersecting));
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-b border-border">
-      <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-        <Link href="/" className="flex items-center">
-          <img 
-            src={logoHorizontal.src} 
-            alt="Bolsa Atleta USA" 
-            className="h-10 sm:h-12 w-auto"
-          />
-        </Link>
-        
-        <nav className="flex items-center gap-3 sm:gap-6">
-          <LanguageSelector variant="light" size="lg" />
+    <>
+      <div ref={sentinelRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-10 w-px" />
+      <header className="pointer-events-none fixed inset-x-0 top-[max(10px,env(safe-area-inset-top))] z-50 px-[var(--ba-gutter)] sm:top-[max(14px,env(safe-area-inset-top))] print:hidden">
+        <div
+          className={`ba-glass pointer-events-auto mx-auto flex h-[58px] max-w-[1240px] items-center justify-between gap-4 rounded-full pl-3.5 pr-2 transition-[background-color] duration-500 sm:h-[66px] sm:pl-5 sm:pr-2.5 ${
+            scrolled ? "!bg-white/[0.86]" : ""
+          }`}
+        >
           <Link
-            href="/forms"
-            onClick={() => trackCtaClick("header")}
-            className="hidden sm:inline-flex px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90 transition-colors"
+            href="/"
+            aria-label="Bolsa Atleta USA"
+            className="relative block h-11 w-[88px] flex-none overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ba-blue-2)] sm:h-[50px] sm:w-[104px]"
           >
-            {t("header.contact")}
+            {/* O arquivo do logo tem margem interna; o recorte por CSS evita redesenhar a marca */}
+            <Image
+              src={logoHorizontal}
+              alt="Bolsa Atleta USA"
+              width={124}
+              loading="eager"
+              className="absolute -left-2 -top-3 h-auto w-[104px] max-w-none sm:-left-[9px] sm:-top-3.5 sm:w-[124px]"
+            />
           </Link>
-        </nav>
-      </div>
-    </header>
+
+          <nav className="flex items-center gap-2">
+            {/* Alvo de toque de 44px sem mexer no seletor, que é compartilhado com /forms e /acesso */}
+            <div className="rounded-full bg-white/55 shadow-[inset_0_0_0_1px_var(--ba-stroke)] [&>div>button]:min-h-[44px] [&>div>button]:min-w-[44px] [&>div>button]:justify-center [&>div>button]:px-3">
+              <LanguageSelector variant="light" />
+            </div>
+            <Link
+              href="/forms"
+              onClick={() => trackCtaClick("header")}
+              className="ba-btn ba-btn-primary hidden !min-h-0 !px-5 !py-3 !text-sm sm:inline-flex"
+            >
+              {t("header.contact")}
+            </Link>
+          </nav>
+        </div>
+      </header>
+    </>
   );
 });
 

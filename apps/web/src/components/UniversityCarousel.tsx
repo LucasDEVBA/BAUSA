@@ -1,10 +1,12 @@
 "use client";
 
+import Image from "next/image";
 import { ChevronRight } from "lucide-react";
 import useEmblaCarousel from "embla-carousel-react";
 import AutoScroll from "embla-carousel-auto-scroll";
-import logoBadgeDark from "@/assets/logo-badge-dark.png";
 import { useLanguage } from "@/i18n";
+import Eyebrow from "./brand/Eyebrow";
+import { revealDelay } from "./brand/revealDelay";
 
 // Local logo imports
 import logoDme from "@/assets/academys/logoDME.png";
@@ -42,7 +44,6 @@ import logoUMass from "@/assets/academys/logoUMass.png";
 import logoCombineGoats from "@/assets/academys/logoCombineGoats.png";
 import logoDarrowSchool from "@/assets/academys/logoDarrowSchool.png";
 import logoBaylor from "@/assets/academys/logoBaylor.png";
-
 
 const universities = [
   { name: "Taft", logo: logoTaft },
@@ -100,73 +101,48 @@ const UniversityCarousel = () => {
   );
 
   return (
-    <section className="py-12 sm:py-16 overflow-hidden relative">
-      {/* Light Premium Background */}
-      <div className="absolute inset-0 bg-gradient-to-b from-white via-slate-50/80 to-slate-100" />
-
-      {/* Subtle Decorative Elements */}
-      <div className="absolute inset-0 overflow-hidden">
-        <div className="absolute top-0 right-0 w-1/2 h-full bg-gradient-to-l from-[hsl(var(--burgundy)/0.03)] to-transparent" />
-        <div className="absolute bottom-0 left-0 w-1/3 h-1/2 bg-gradient-to-tr from-[hsl(var(--navy-deep)/0.03)] to-transparent" />
+    <section className="relative isolate pb-[clamp(56px,7vw,96px)] pt-[clamp(40px,5vw,72px)]" aria-labelledby="instituicoes-title">
+      <div className="ba-wrap relative z-[2] mb-8 text-center sm:mb-10">
+        <Eyebrow>{t("landing.universityCarousel.badge")}</Eyebrow>
+        <h2
+          id="instituicoes-title"
+          className="ba-h2 ba-rv mx-auto mt-5 max-w-[860px] text-balance !text-[clamp(28px,3.8vw,50px)] text-[var(--ba-navy)]"
+          style={revealDelay(1)}
+        >
+          {t("landing.universityCarousel.title1")}{" "}
+          <span className="ba-serif ba-grad-text text-[1.12em] leading-none">{t("landing.universityCarousel.title2")}</span>
+        </h2>
       </div>
 
-      {/* Watermark Logos - Light Premium (+50% size, +70% opacity) */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <img src={logoBadgeDark.src} alt="" className="absolute top-[5%] left-[2%] w-14 sm:w-20 md:w-28 opacity-[0.068] rotate-[-10deg]" />
-        <img src={logoBadgeDark.src} alt="" className="absolute top-[8%] right-[8%] w-16 sm:w-24 md:w-32 opacity-[0.077] rotate-[15deg]" />
-        <img src={logoBadgeDark.src} alt="" className="absolute top-[30%] left-[15%] w-12 sm:w-20 md:w-24 opacity-[0.06] rotate-[8deg]" />
-        <img src={logoBadgeDark.src} alt="" className="absolute top-[35%] right-[12%] w-14 sm:w-20 md:w-28 opacity-[0.068] rotate-[-12deg]" />
-        <img src={logoBadgeDark.src} alt="" className="absolute top-[55%] left-[5%] w-14 sm:w-20 md:w-28 opacity-[0.077] rotate-[18deg]" />
-        <img src={logoBadgeDark.src} alt="" className="absolute top-[60%] right-[5%] w-16 sm:w-24 md:w-32 opacity-[0.068] rotate-[-8deg]" />
-        <img src={logoBadgeDark.src} alt="" className="absolute bottom-[20%] left-[25%] w-12 sm:w-20 md:w-24 opacity-[0.06] rotate-[-5deg]" />
-        <img src={logoBadgeDark.src} alt="" className="absolute bottom-[15%] right-[22%] w-14 sm:w-20 md:w-28 opacity-[0.068] rotate-[10deg]" />
-        <img src={logoBadgeDark.src} alt="" className="absolute bottom-[5%] left-[45%] w-12 sm:w-20 md:w-24 opacity-[0.06] rotate-[5deg]" />
-      </div>
-
-      <div className="container mx-auto px-4 sm:px-6 mb-8 sm:mb-10 relative z-10">
-        <div className="text-center">
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[hsl(var(--burgundy)/0.08)] border border-[hsl(var(--burgundy)/0.12)] mb-4 sm:mb-5">
-            <span className="w-1.5 h-1.5 rounded-full bg-[hsl(var(--burgundy))]" />
-            <span className="text-xs sm:text-sm font-semibold text-[hsl(var(--burgundy))]">{t("landing.universityCarousel.badge")}</span>
-          </div>
-          <h2 className="text-lg sm:text-3xl md:text-4xl font-bold mt-3 sm:mt-4 px-2 text-[hsl(var(--navy-deep))]">
-            {t("landing.universityCarousel.title1")}{" "}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-[hsl(var(--burgundy))] to-[hsl(var(--burgundy-glow))]">{t("landing.universityCarousel.title2")}</span>
-          </h2>
-        </div>
-      </div>
-
-      {/* Mobile Swipe Hint */}
-      <p className="flex items-center justify-center gap-1 text-xs text-slate-400 mb-3 sm:hidden animate-pulse relative z-10">
+      <p className="relative z-[2] mb-3 flex items-center justify-center gap-1 text-xs font-medium text-[var(--ba-ink-3)] sm:hidden">
         <span>{t("landing.universityCarousel.swipeHint")}</span>
-        <ChevronRight className="w-3 h-3" />
+        <ChevronRight className="h-3 w-3" aria-hidden="true" />
       </p>
 
-      {/* Embla Carousel Container */}
-      <div className="relative z-10">
-        {/* Gradient Masks */}
-        <div className="absolute left-0 top-0 bottom-0 w-12 sm:w-32 bg-gradient-to-r from-white to-transparent z-10" />
-        <div className="absolute right-0 top-0 bottom-0 w-12 sm:w-32 bg-gradient-to-l from-white to-transparent z-10" />
-
-        {/* Carousel */}
-        <div className="overflow-hidden cursor-grab active:cursor-grabbing" ref={emblaRef}>
-          <div className="flex">
-            {/* Duplicate universities for seamless infinite loop */}
-            {[...universities, ...universities, ...universities].map((uni, index) => (
-              <div
-                key={`${uni.name}-${index}`}
-                className="flex-shrink-0 w-28 sm:w-48 h-20 sm:h-32 mx-4 sm:mx-8 flex items-center justify-center group"
-              >
-                <div className="flex items-center justify-center w-24 h-16 sm:w-40 sm:h-24 px-2">
-                  <img
-                    src={uni.logo.src}
+      <div className="ba-wrap relative z-[2]">
+        <div className="ba-glass ba-rv overflow-hidden rounded-3xl !bg-white/[0.82] py-4 sm:rounded-[30px] sm:py-6" style={revealDelay(2)}>
+          <div
+            className="ba-marquee cursor-grab active:cursor-grabbing"
+            ref={emblaRef}
+          >
+            <div className="flex">
+              {/* Lista triplicada: o loop do embla emenda sem salto em telas largas */}
+              {[...universities, ...universities, ...universities].map((uni, index) => (
+                <div
+                  key={`${uni.name}-${index}`}
+                  aria-hidden={index >= universities.length || undefined}
+                  className="group mx-4 flex h-16 w-24 flex-none items-center justify-center sm:mx-7 sm:h-20 sm:w-36"
+                >
+                  {/* multiply apaga o fundo branco dos logos opacos contra o vidro */}
+                  <Image
+                    src={uni.logo}
                     alt={uni.name}
-                    className="max-h-full max-w-full w-auto h-auto object-contain opacity-70 group-hover:opacity-100 transition-opacity duration-300"
-                    loading="lazy"
+                    sizes="144px"
+                    className="h-auto max-h-full w-auto max-w-full object-contain opacity-70 mix-blend-multiply grayscale transition-[filter,opacity] duration-500 group-hover:opacity-100 group-hover:grayscale-0"
                   />
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
       </div>

@@ -255,6 +255,7 @@ const en: Translations = {
   landing: {
     brandName: "BAU Global",
     eeiName: "Smart Sports Education®",
+    closeVideo: "Close video",
     common: {
       swipeHint: "Swipe to see more",
     },

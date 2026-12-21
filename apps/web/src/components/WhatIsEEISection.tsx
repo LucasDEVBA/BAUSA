@@ -1,137 +1,136 @@
 "use client";
 
 import { memo } from "react";
-import { Lightbulb, Target, Compass, ArrowRight } from "lucide-react";
-import logoFullColor from "@/assets/logo-full-color.jpg";
-import logoWatermark from "@/assets/logo-watermark.png";
-import { useScrollReveal, revealClass } from "@/hooks/useScrollReveal";
+import Image from "next/image";
+import { ArrowRight, Compass, Target } from "lucide-react";
+
+import logoWhite from "@/assets/logo-white.png";
 import { useLanguage } from "@/i18n";
+import Eyebrow from "./brand/Eyebrow";
+import MeshBackground from "./brand/MeshBackground";
+import RegisteredText from "./brand/RegisteredText";
+import { revealDelay } from "./brand/revealDelay";
+
+const CONCEPTS = [
+  {
+    key: "criteria",
+    icon: Target,
+    chip: "bg-[linear-gradient(150deg,#4a6dd0,var(--ba-blue)_60%,#172f7d)] shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_12px_24px_-10px_rgba(31,63,163,0.7)]",
+    bar: "from-[var(--ba-blue-2)] to-[var(--ba-blue)]",
+  },
+  {
+    key: "guidance",
+    icon: Compass,
+    chip: "bg-[linear-gradient(150deg,var(--ba-wine-2),var(--ba-wine)_60%,#5e1621)] shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_12px_24px_-10px_rgba(144,36,52,0.7)]",
+    bar: "from-[var(--ba-wine-2)] to-[var(--ba-wine)]",
+  },
+  {
+    key: "vision",
+    icon: ArrowRight,
+    chip: "bg-[linear-gradient(150deg,#2b3f7d,var(--ba-navy)_60%,#081333)] shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_12px_24px_-10px_rgba(15,35,87,0.7)]",
+    bar: "from-[var(--ba-blue)] to-[var(--ba-wine)]",
+  },
+] as const;
+
+/** A marca em órbita: critério, orientação e visão girando em torno do mesmo centro. */
+const EmblemStage = () => (
+  <div className="relative mx-auto h-[300px] w-full max-w-[460px] sm:h-[420px] md:max-w-none" data-tilt-stage>
+    <div
+      className="absolute inset-0 overflow-hidden rounded-[28px] shadow-[var(--ba-shadow-lg),inset_0_1px_0_rgba(255,255,255,0.18)] [background:radial-gradient(90%_70%_at_85%_0%,rgba(71,107,192,0.7)_0%,rgba(71,107,192,0)_60%),radial-gradient(80%_60%_at_0%_100%,rgba(144,36,52,0.6)_0%,rgba(144,36,52,0)_62%),linear-gradient(165deg,#13296b,var(--ba-navy-2))] sm:rounded-[34px]"
+      data-depth="6"
+    >
+      <div className="ba-lines" />
+      <div className="ba-glow left-1/2 top-1/2 h-[280px] w-[280px] -translate-x-1/2 -translate-y-1/2 bg-[rgba(120,150,235,0.35)]" />
+      <div className="absolute left-1/2 top-1/2" aria-hidden="true">
+        <div className="absolute h-[330px] w-[330px] -translate-x-1/2 -translate-y-1/2 sm:h-[400px] sm:w-[400px]">
+          <div className="h-full w-full animate-[spin_60s_linear_infinite] rounded-full border border-white/[0.08]">
+            <span className="absolute left-1/2 top-[-4px] h-2 w-2 -translate-x-1/2 rounded-full bg-[#f0b1bb] shadow-[0_0_14px_3px_rgba(240,177,187,0.6)]" />
+          </div>
+        </div>
+        <div className="absolute h-[250px] w-[250px] -translate-x-1/2 -translate-y-1/2 sm:h-[310px] sm:w-[310px]">
+          <div className="h-full w-full animate-[spin_40s_linear_infinite_reverse] rounded-full border border-dashed border-white/[0.16]">
+            <span className="absolute bottom-[-4px] left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-[#b8caf7] shadow-[0_0_14px_3px_rgba(184,202,247,0.6)]" />
+          </div>
+        </div>
+      </div>
+    </div>
+    <div className="absolute left-1/2 top-1/2 z-[2] -translate-x-1/2 -translate-y-1/2">
+      <div data-depth="18">
+        <div className="ba-glass-dark ba-float-a grid h-[156px] w-[156px] place-items-center rounded-full sm:h-[196px] sm:w-[196px]">
+          <Image src={logoWhite} alt="Bolsa Atleta USA" sizes="150px" className="h-auto w-[118px] sm:w-[150px]" />
+        </div>
+      </div>
+    </div>
+  </div>
+);
 
 const WhatIsEEISection = memo(() => {
-  const logoReveal = useScrollReveal();
-  const textReveal = useScrollReveal();
-  const contentReveal = useScrollReveal();
   const { t } = useLanguage();
 
   return (
-    <section id="o-que-e" className="relative py-16 sm:py-24 md:py-32 overflow-hidden">
-      {/* Dark Premium Background */}
-      <div className="absolute inset-0 bg-gradient-to-br from-[hsl(var(--navy-deep))] via-[hsl(var(--navy-medium))] to-[hsl(var(--navy-deep))]" />
+    <section
+      id="o-que-e"
+      className="relative isolate scroll-mt-16 py-[clamp(72px,9vw,128px)]"
+      aria-labelledby="o-que-e-title"
+    >
+      <MeshBackground
+        blobs={["b2", "b4"]}
+        className="[mask-image:linear-gradient(180deg,transparent,#000_14%,#000_86%,transparent)] [&_.ba-b2]:!opacity-40 [&_.ba-b4]:!opacity-70"
+      />
 
-      {/* Radial Glow */}
-      <div className="absolute inset-0">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-[hsl(var(--burgundy)/0.08)] rounded-full blur-[200px]" />
-      </div>
-
-      {/* Watermark Logos - Dark Premium (+50% size, +30% opacity) */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[3%] left-[2%] w-14 sm:w-20 md:w-28 opacity-[0.065] rotate-[-12deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[6%] right-[8%] w-16 sm:w-24 md:w-32 opacity-[0.072] rotate-[18deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[18%] left-[20%] w-12 sm:w-20 md:w-24 opacity-[0.052] rotate-[8deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[25%] right-[15%] w-14 sm:w-20 md:w-28 opacity-[0.059] rotate-[-10deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[40%] left-[5%] w-14 sm:w-20 md:w-28 opacity-[0.065] rotate-[15deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[45%] right-[5%] w-16 sm:w-24 md:w-32 opacity-[0.072] rotate-[-8deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[60%] left-[25%] w-12 sm:w-20 md:w-24 opacity-[0.052] rotate-[-5deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute top-[65%] right-[22%] w-14 sm:w-20 md:w-28 opacity-[0.065] rotate-[12deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute bottom-[20%] left-[8%] w-14 sm:w-20 md:w-28 opacity-[0.072] rotate-[22deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute bottom-[15%] right-[10%] w-16 sm:w-24 md:w-32 opacity-[0.078] rotate-[-12deg]" />
-        <img src={logoWatermark.src} alt="" loading="lazy" className="absolute bottom-[5%] left-[45%] w-12 sm:w-20 md:w-24 opacity-[0.052] rotate-[5deg]" />
-      </div>
-
-      {/* Subtle Grid Pattern */}
-      <div className="absolute inset-0 opacity-[0.03]">
-        <div
-          className="absolute inset-0"
-          style={{
-            backgroundImage: `radial-gradient(circle at 2px 2px, white 1px, transparent 0)`,
-            backgroundSize: '40px 40px',
-          }}
-        />
-      </div>
-
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        {/* Logo + Header - Asymmetric Layout */}
-        <div className="flex flex-col md:flex-row items-center gap-6 sm:gap-10 md:gap-12 lg:gap-16 mb-12 sm:mb-16">
-          {/* Logo Side */}
-          <div
-            ref={logoReveal.ref}
-            className={`${revealClass(logoReveal.isRevealed, "left")} flex-shrink-0 relative`}
-          >
-            {/* Decorative Frame Behind Logo */}
-            <div className="absolute -inset-3 sm:-inset-5 border-2 border-white/10 rounded-2xl sm:rounded-3xl -rotate-3" />
-            <div className="absolute -inset-3 sm:-inset-5 border-2 border-[hsl(var(--burgundy)/0.3)] rounded-2xl sm:rounded-3xl rotate-2" />
-
-            <div className="relative bg-white/10 backdrop-blur-sm rounded-xl sm:rounded-2xl p-6 sm:p-10 border border-white/20 shadow-xl">
-              <img
-                src={logoFullColor.src}
-                alt="Bolsa Atleta USA"
-                className="w-28 sm:w-40 md:w-52 h-auto"
-              />
-            </div>
+      <div className="ba-wrap relative z-[2]">
+        {/* Marca + título, lado a lado */}
+        <div className="grid items-center gap-9 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] md:gap-[clamp(36px,5vw,80px)]">
+          <div className="ba-rv-scale">
+            <EmblemStage />
           </div>
-
-          {/* Text Side */}
-          <div
-            ref={textReveal.ref}
-            className={`${revealClass(textReveal.isRevealed, "right")} text-center md:text-left flex-1`}
-          >
-            {/* Badge */}
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 backdrop-blur-sm border border-white/10 mb-4 sm:mb-6">
-              <Lightbulb className="w-3.5 h-3.5 text-[hsl(var(--burgundy-glow))]" />
-              <span className="text-xs sm:text-sm font-semibold text-white/80">{t("landing.whatIsEEI.badge")}</span>
-            </div>
-
-            <h2 className="text-[1.65rem] sm:text-3xl md:text-4xl lg:text-5xl font-bold text-white mb-4 sm:mb-6 leading-tight">
+          <div>
+            <Eyebrow>{t("landing.whatIsEEI.badge")}</Eyebrow>
+            <h2 id="o-que-e-title" className="ba-h2 ba-rv mt-6 text-[var(--ba-navy)]" style={revealDelay(1)}>
               {t("landing.whatIsEEI.title1")}{" "}
-              <span className="block text-gradient-on-dark">
-                {t("landing.whatIsEEI.title2")}
+              <span className="ba-serif ba-grad-text block pb-[0.06em] text-[1.12em] leading-[1.02]">
+                <RegisteredText text={t("landing.whatIsEEI.title2")} />
               </span>
             </h2>
           </div>
         </div>
 
-        {/* Main Content */}
-        <div
-          ref={contentReveal.ref}
-          className={`${revealClass(contentReveal.isRevealed)} max-w-4xl mx-auto`}
-        >
-          <div className="relative p-6 sm:p-10 md:p-12 rounded-2xl sm:rounded-3xl bg-white/[0.03] backdrop-blur-sm border border-white/[0.08]">
-            {/* Accent Line */}
-            <div className="absolute top-0 left-6 right-6 sm:left-10 sm:right-10 h-1 bg-gradient-to-r from-[hsl(var(--burgundy))] via-[hsl(var(--burgundy-glow))] to-[hsl(var(--burgundy))] rounded-b-full" />
-
-            <div className="space-y-6 sm:space-y-8">
-              <p className="text-[15px] sm:text-lg md:text-xl text-white leading-relaxed">
-                {t("landing.whatIsEEI.p1Before")}<span className="font-semibold text-[hsl(var(--burgundy-glow))]">{t("landing.eeiName")}</span>{" "}
-                {t("landing.whatIsEEI.p1After")}
-              </p>
-
-              <p className="text-[15px] sm:text-lg md:text-xl text-white/85 leading-relaxed">
-                {t("landing.whatIsEEI.p2Before")} <span className="text-white font-medium">{t("landing.whatIsEEI.p2Bold")}</span>{t("landing.whatIsEEI.p2After")}
-              </p>
-            </div>
-
-            {/* Visual Indicators */}
-            <div className="grid grid-cols-3 gap-3 sm:gap-6 mt-8 sm:mt-12 pt-6 sm:pt-8 border-t border-white/[0.08]">
-              <div className="text-center">
-                <div className="w-10 h-10 sm:w-14 sm:h-14 rounded-lg sm:rounded-xl bg-gradient-to-br from-[hsl(var(--burgundy))] to-[hsl(var(--burgundy-glow))] flex items-center justify-center mx-auto mb-2 sm:mb-3 shadow-lg shadow-[hsl(var(--burgundy)/0.3)]">
-                  <Target className="w-5 h-5 sm:w-7 sm:h-7 text-white" />
-                </div>
-                <span className="text-xs sm:text-sm font-medium text-white">{t("landing.whatIsEEI.criteria")}</span>
-              </div>
-              <div className="text-center">
-                <div className="w-10 h-10 sm:w-14 sm:h-14 rounded-lg sm:rounded-xl bg-gradient-to-br from-[hsl(var(--burgundy))] to-[hsl(var(--burgundy-glow))] flex items-center justify-center mx-auto mb-2 sm:mb-3 shadow-lg shadow-[hsl(var(--burgundy)/0.3)]">
-                  <Compass className="w-5 h-5 sm:w-7 sm:h-7 text-white" />
-                </div>
-                <span className="text-xs sm:text-sm font-medium text-white">{t("landing.whatIsEEI.guidance")}</span>
-              </div>
-              <div className="text-center">
-                <div className="w-10 h-10 sm:w-14 sm:h-14 rounded-lg sm:rounded-xl bg-gradient-to-br from-[hsl(var(--burgundy))] to-[hsl(var(--burgundy-glow))] flex items-center justify-center mx-auto mb-2 sm:mb-3 shadow-lg shadow-[hsl(var(--burgundy)/0.3)]">
-                  <ArrowRight className="w-5 h-5 sm:w-7 sm:h-7 text-white" />
-                </div>
-                <span className="text-xs sm:text-sm font-medium text-white">{t("landing.whatIsEEI.vision")}</span>
-              </div>
-            </div>
+        {/* Definição */}
+        <div className="ba-glass ba-rv mt-10 overflow-hidden rounded-[28px] sm:mt-14 sm:rounded-[36px]" style={revealDelay(1)}>
+          <div className="grid gap-6 px-6 py-8 sm:px-10 sm:py-12 lg:grid-cols-[1.15fr_1fr] lg:gap-14 lg:px-14">
+            <p className="m-0 font-[family-name:var(--ba-display)] text-[clamp(18px,1.75vw,24px)] font-medium leading-[1.45] tracking-[-0.02em] text-[var(--ba-ink)]">
+              {t("landing.whatIsEEI.p1Before")}
+              <strong className="font-semibold text-[var(--ba-blue)]">{t("landing.eeiName")}</strong> {t("landing.whatIsEEI.p1After")}
+            </p>
+            <p className="ba-lead m-0 lg:border-l lg:border-[var(--ba-stroke)] lg:pl-14">
+              {t("landing.whatIsEEI.p2Before")}{" "}
+              <strong className="font-semibold text-[var(--ba-wine)]">{t("landing.whatIsEEI.p2Bold")}</strong>
+              {t("landing.whatIsEEI.p2After")}
+            </p>
           </div>
+
+          <ul className="m-0 grid list-none grid-cols-3 border-t border-[var(--ba-stroke)] p-0">
+            {CONCEPTS.map(({ key, icon: Icon, chip, bar }, index) => (
+              <li
+                key={key}
+                className="ba-rv group relative flex flex-col items-center gap-3 px-2 py-6 text-center [&:not(:first-child)]:border-l [&:not(:first-child)]:border-[var(--ba-stroke)] sm:flex-row sm:justify-center sm:gap-4 sm:py-8"
+                style={revealDelay(2 + index)}
+              >
+                <span
+                  className={`grid h-11 w-11 flex-none place-items-center rounded-[14px] text-white transition-transform duration-500 [transition-timing-function:var(--ba-ease)] group-hover:-rotate-6 group-hover:scale-110 sm:h-[52px] sm:w-[52px] sm:rounded-2xl ${chip}`}
+                >
+                  <Icon className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+                </span>
+                <span className="ba-h3 text-[14px] text-[var(--ba-navy)] sm:text-[21px]">{t(`landing.whatIsEEI.${key}`)}</span>
+                {/* A barra "desenha" depois que o item aparece: ritmo de leitura 1, 2, 3 */}
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-x-0 bottom-0 h-[3px] origin-left scale-x-0 bg-gradient-to-r transition-transform duration-[1200ms] [transition-timing-function:var(--ba-ease)] group-data-[in]:scale-x-100 motion-reduce:scale-x-100 ${bar}`}
+                  style={{ transitionDelay: `${600 + index * 220}ms` }}
+                />
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </section>
