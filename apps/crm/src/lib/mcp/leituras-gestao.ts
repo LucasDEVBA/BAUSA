@@ -194,11 +194,19 @@ function registrarCac(server: McpServer, ctx: ContextoServidor): void {
   );
 }
 
+// Automações e chatbot ficam FORA do conector, nem leitura (decisão do dono,
+// 19/12/2026): os checks deles não saem daqui, e linha de outro check que
+// cite automação/chatbot (ex.: job do Scheduler falhando) é cortada.
+export const CHECKS_FORA_DO_CONECTOR: ReadonlySet<string> = new Set(["runs_presos", "chatbot_erro"]);
+// "automation" cobre o nome do job no Scheduler (automation-engine-job).
+const CITA_AUTOMACAO = /automa[cçt]|chatbot/i;
+const visivelNoConector = (c: CheckResult) => !CHECKS_FORA_DO_CONECTOR.has(c.id);
+
 const resumirCheck = (c: CheckResult) => ({
   titulo: c.titulo,
   status: c.status,
   resumo: c.resumo,
-  detalhes: c.detalhes.slice(0, DETALHES_POR_CHECK),
+  detalhes: c.detalhes.filter((linha) => !CITA_AUTOMACAO.test(linha)).slice(0, DETALHES_POR_CHECK),
 });
 
 function registrarSaude(server: McpServer, ctx: ContextoServidor): void {
@@ -208,8 +216,9 @@ function registrarSaude(server: McpServer, ctx: ContextoServidor): void {
     {
       title: "Saúde do sistema",
       description:
-        "Os checks da aba Geral do /observabilidade: conexões (WhatsApp/Z-API, Supabase, Gemini, Calendar…) e fluxos " +
-        "(entrada de leads, chatbot, automações, cobrança…), cada um com ok/atenção/crítico, e o funil das últimas 24h.",
+        "Os checks da aba Geral do /observabilidade: conexões (WhatsApp/Z-API, Supabase, Gemini, Calendar…) e rotinas " +
+        "(entrada de leads, cobrança, sync…), cada um com ok/atenção/crítico, e o funil das últimas 24h. Automações e o " +
+        "chatbot ficam fora deste conector.",
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: true },
       _meta: META_TELA,
@@ -217,13 +226,15 @@ function registrarSaude(server: McpServer, ctx: ContextoServidor): void {
     () =>
       executar(ctx, "saude_sistema", async () => {
         const g = await comTokenDoConector(ctx, () => runChecksGeral());
-        const todos = [...g.conexoes, ...g.fluxos];
+        const conexoes = g.conexoes.filter(visivelNoConector);
+        const rotinas = g.fluxos.filter(visivelNoConector);
+        const todos = [...conexoes, ...rotinas];
         return ok({
           verificado_em: g.verificadoEm,
           criticos: todos.filter((c) => c.status === "critico").length,
           atencao: todos.filter((c) => c.status === "atencao").length,
-          conexoes: g.conexoes.map(resumirCheck),
-          fluxos: g.fluxos.map(resumirCheck),
+          conexoes: conexoes.map(resumirCheck),
+          fluxos: rotinas.map(resumirCheck),
           funil_24h: g.funil24h,
         });
       }),

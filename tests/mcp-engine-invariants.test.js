@@ -23,6 +23,8 @@
 //   6. Banco: token do conector segue SOMENTE LEITURA (policy por client_id).
 //   7. Sessão delegada: escopo contido, inerte fora do conector.
 //   8. Tela: HTML autocontido, sem rede.
+//   9. Automações e chatbot FORA do conector (nem leitura); Fluxos só
+//      visualização — decisão do CEO 19/12/2026.
 // O comportamento é EXECUTADO no Vitest (src/lib/mcp/*.test.ts).
 // ════════════════════════════════════════════════════════════════════════
 
@@ -38,7 +40,7 @@ const rota = crm('src', 'app', 'api', 'mcp', 'route.ts');
 const acao = crm('src', 'lib', 'actions', 'oauth-consentimento.ts');
 const consent = crm('src', 'app', '(auth)', 'oauth', 'consent', 'page.tsx');
 const mcp = (arquivo) => crm('src', 'lib', 'mcp', arquivo);
-const LEITURAS = ['ferramentas.ts', 'leituras-operacao.ts', 'leituras-gestao.ts', 'preparos.ts'];
+const LEITURAS = ['ferramentas.ts', 'leituras-operacao.ts', 'leituras-gestao.ts', 'leituras-caixas.ts', 'preparos.ts'];
 const acoes = mcp('acoes.ts');
 
 /** Trechos entre um `registerAppTool(` e o próximo (um por ferramenta). */
@@ -80,7 +82,7 @@ test('1: leituras do conector são SÓ leitura e abrem a tela do Engine', () => 
       assert.match(bloco, /_meta: META_TELA,/, `${nome}: leitura sem a tela (ou marcada só-da-tela)`);
     }
   }
-  assert.equal(total, 17, 'ferramenta de leitura nova? revise este guard e o texto do consentimento');
+  assert.equal(total, 21, 'ferramenta de leitura nova? revise este guard e o texto do consentimento');
 });
 
 test('1b: ações só pela tela, com clique humano, token, cliente claude.ai e idempotência', () => {
@@ -298,4 +300,73 @@ test('8: tela autocontida (sem rede) e gerada a partir da fonte', () => {
   const fonte = crm('mcp-tela', 'tela.ts');
   assert.ok(!/fetch\(|XMLHttpRequest|WebSocket|EventSource/.test(fonte), 'tela fala com a rede fora da ponte do App');
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'apps', 'crm', 'src', 'lib', 'mcp', 'tela-html.generated.ts')), 'rode pnpm tela:gerar');
+});
+
+test('9: automações e chatbot fora do conector; Fluxos só visualização', () => {
+  const dir = path.join(__dirname, '..', 'apps', 'crm', 'src', 'lib', 'mcp');
+  const fontes = fs.readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.generated.ts'));
+  for (const f of fontes) {
+    const src = mcp(f);
+    // Nem leitura: tabelas das automações/chatbot/agents e as chaves de config deles (qualquer aspa).
+    assert.ok(!/\.from\(\s*["'`](automacoes|automacao_\w+|chatbot_\w+|agents)["'`]/.test(src), `${f}: conector lendo automações/chatbot`);
+    // Exceções exatas: o interruptor das AÇÕES do próprio conector (o servidor lê;
+    // o valor nunca volta ao Claude) e a lista de checks barrados na saúde.
+    const semExcecoes = src
+      .replace('const CHAVE_ATIVAS = "sistema_automacoes_ativas";', '')
+      .replace('new Set(["runs_presos", "chatbot_erro"])', '');
+    assert.ok(!/["'`](chatbot_\w+|sistema_automacoes_ativas)["'`]/.test(semExcecoes), `${f}: chave de config de automação/chatbot no conector`);
+    // Do módulo de automações o conector só usa criarTarefa (ação "Criar tarefa" do quadro).
+    for (const m of src.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'`]@\/lib\/actions\/automacoes(-[\w-]+)?["'`]/g)) {
+      assert.equal(m[2], undefined, `${f}: importa ${m[0]}`);
+      assert.deepEqual(m[1].split(',').map((x) => x.trim()).filter(Boolean), ['criarTarefa'], `${f}: usa mais que criarTarefa das automações`);
+    }
+    // Fluxos: nada que liga, desliga, edita ou muda o escopo — e nada das
+    // leituras que expõem contatos (telefones sem máscara) ou somam o chatbot.
+    for (const proibido of ['@/lib/actions/fluxos', '@/lib/actions/chatbot', 'alternarAtivoFluxo', 'salvarEscopo', 'escopoSchema']) {
+      assert.ok(!src.includes(proibido), `${f}: ${proibido} no conector (Fluxos são só visualização)`);
+    }
+    for (const m of src.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'`]@\/lib\/fluxos-queries["'`]/g)) {
+      const nomes = m[1].split(',').map((x) => x.trim().replace(/^type\s+/, '')).filter(Boolean);
+      for (const n of nomes) {
+        assert.ok(['fetchFluxo', 'fetchFluxoMetricas', 'fetchFluxos', 'FluxosError'].includes(n), `${f}: ${n} de fluxos-queries no conector`);
+      }
+    }
+  }
+  // Nenhuma ferramenta com nome de automação/chatbot.
+  for (const f of [...LEITURAS, 'acoes.ts']) {
+    for (const m of mcp(f).matchAll(/registerAppTool\(\s*server,\s*"(\w+)"/g)) {
+      assert.ok(!/automac|chatbot/.test(m[1]), `${f}: ferramenta ${m[1]}`);
+    }
+  }
+  // O chatbot de boas-vindas mora em `fluxos`: as duas leituras usadas aqui o excluem
+  // DENTRO do próprio corpo (corpo isolado até a próxima função exportada).
+  const queries = crm('src', 'lib', 'fluxos-queries.ts');
+  const corpo = (nome) => {
+    const i = queries.indexOf(`export async function ${nome}(`);
+    assert.ok(i >= 0, `fluxos-queries sem ${nome}`);
+    const fim = queries.indexOf('\nexport ', i + 1);
+    return queries.slice(i, fim < 0 ? undefined : fim);
+  };
+  for (const nome of ['fetchFluxo', 'fetchFluxos']) {
+    assert.match(corpo(nome), /\.neq\("gatilho", GATILHO_CHATBOT\)/, `${nome} voltou a devolver o chatbot de boas-vindas`);
+  }
+  assert.match(queries, /const GATILHO_CHATBOT = "boas_vindas";/);
+  // Funil de um fluxo só depois do fetchFluxo, com o id que ELE devolveu.
+  const caixas = mcp('leituras-caixas.ts');
+  const iFluxo = caixas.indexOf('await fetchFluxo(ctx.supabase, fluxo_id)');
+  assert.ok(iFluxo > 0 && iFluxo < caixas.indexOf('fetchFluxoMetricas(ctx.supabase, fluxo.id'), 'funil de fluxo sem passar pelo fetchFluxo');
+  // Lista de fluxos em modo estrito: enriquecimento que falha não vira "0 capturas".
+  assert.match(caixas, /fetchFluxos\(ctx\.supabase, \{ estrito: true \}\)/);
+  // A lista de teste do escopo (telefones/grupos) não sai do Engine: lerEscopo devolve só contagens.
+  assert.match(caixas, /return \{ modo, contatos: conta\(v\.telefones\), grupos: conta\(v\.grupos\) \};/);
+  // Saúde do sistema: os checks de automações e do chatbot não saem pelo conector.
+  const gestao = mcp('leituras-gestao.ts');
+  assert.match(gestao, /CHECKS_FORA_DO_CONECTOR: ReadonlySet<string> = new Set\(\["runs_presos", "chatbot_erro"\]\)/);
+  assert.match(gestao, /const conexoes = g\.conexoes\.filter\(visivelNoConector\);/);
+  assert.match(gestao, /const rotinas = g\.fluxos\.filter\(visivelNoConector\);/);
+  assert.ok(!/g\.(conexoes|fluxos)\.map\(/.test(gestao), 'checks sem o filtro de automações');
+  // O consentimento diz isso com todas as letras.
+  const cap = mcp('capacidades.ts');
+  assert.match(cap, /"Não vê nem mexe em automações e no chatbot de boas-vindas\.",/);
+  assert.match(cap, /"Não liga, não desliga e não edita fluxos, nem muda o escopo de envio: só mostra os números\.",/);
 });
