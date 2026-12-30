@@ -14,7 +14,7 @@ description: "Easy Control: ver as conversas do WhatsApp e do e-mail, quem receb
 
 1. Sem mais nada escrito, chame `caixa_whatsapp`. A tela abre com as conversas para clicar: resuma em uma ou duas linhas quem espera resposta há mais tempo e não repita a lista no chat.
 2. Com um nome, chame `caixa_whatsapp` com `busca`. Com um número, chame `conversa_whatsapp` com `telefone`.
-3. "Recebeu? Leu? Respondeu?" está em `conversa_whatsapp`, no último envio. `ainda_nao` e `sem_aviso` querem dizer "sem confirmação do WhatsApp": diga isso, nunca que a pessoa não recebeu ou não leu.
+3. "Recebeu? Leu? Respondeu?" está em `conversa_whatsapp`, no último envio. Recebeu ou leu como "ainda não" ou "sem aviso" quer dizer sem confirmação do WhatsApp: diga isso, nunca que a pessoa não recebeu ou não leu.
 4. Para e-mail, use `caixa_email` e `conversa_email`.
 5. Pode sugerir uma resposta. Para enviar, a pessoa usa `/easy-whatsapp` ou `/easy-email`: não envie por aqui.
 
