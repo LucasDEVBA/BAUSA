@@ -14,6 +14,7 @@ import {
   MOTIVOS_PERDA,
   novaChaveQuadro,
   ok,
+  SO_QUANDO_CHAMADO,
   VALORES_MOTIVO_PERDA,
   type ContextoServidor,
   type ResultadoFerramenta,
@@ -106,7 +107,8 @@ function registrarPrepararDecisao(server: McpServer, ctx: ContextoServidor): voi
     {
       title: "Preparar decisão da fila",
       description:
-        "Quando a pessoa pede para aprovar ou reprovar um lead da fila de aprovação: abre na conversa o quadro de " +
+        SO_QUANDO_CHAMADO +
+        "Quando a pessoa pede ao Easy Control para aprovar ou reprovar um lead da fila de aprovação: abre na conversa o quadro de " +
         "confirmação já preenchido. `aprovar` põe o lead no pipeline e na régua de mensagens automáticas (regras de " +
         "sempre do Engine); `aprovar_sem_mensagem` põe no pipeline sem mensagem automática. " +
         `${NAO_EXECUTA} Recebe o id de \`fila_aprovacao\` ou \`buscar_leads\`.`,
@@ -165,7 +167,8 @@ function registrarPrepararEtapa(server: McpServer, ctx: ContextoServidor): void 
     {
       title: "Preparar mudança de etapa",
       description:
-        "Quando a pessoa pede para mover um deal no pipeline: abre na conversa o quadro de confirmação já preenchido. " +
+        SO_QUANDO_CHAMADO +
+        "Quando a pessoa pede ao Easy Control para mover um deal no pipeline: abre na conversa o quadro de confirmação já preenchido. " +
         "Aceita `deal_id` (de `listar_deals`) ou `lead_id` (de `buscar_leads`/`dossie_lead`). Voltar etapa pede `motivo`; " +
         `ir para \`perdido\` pede \`motivo_perda\` e \`detalhe_perda\` — a pessoa completa no quadro se faltar. ${NAO_EXECUTA}`,
       inputSchema: {
@@ -225,7 +228,8 @@ function registrarPrepararTarefa(server: McpServer, ctx: ContextoServidor): void
     {
       title: "Preparar tarefa",
       description:
-        "Quando a pessoa pede para criar uma tarefa (para ela mesma): abre na conversa o quadro de confirmação já " +
+        SO_QUANDO_CHAMADO +
+        "Quando a pessoa pede ao Easy Control para criar uma tarefa (para ela mesma): abre na conversa o quadro de confirmação já " +
         "preenchido. Com `lead_id` ou `deal_id`, a tarefa fica ligada ao deal do atleta. Prazo em ISO 8601 com fuso " +
         `(ex.: 2026-12-20T09:00:00-03:00). ${NAO_EXECUTA}`,
       inputSchema: {
