@@ -184,6 +184,8 @@ export interface EnviarEmailResult {
   detalhe?: string;
   /** XP do envio (fail-open — pode ser null/ausente). */
   gamificacao?: ResultadoGamificacao | null;
+  /** Falhou DEPOIS de chamar o serviço de envio: o e-mail pode ter saído. */
+  incerto?: boolean;
 }
 
 /** Mascara e-mail para log (nunca logar o contato completo). */
@@ -323,6 +325,7 @@ export async function enviarEmail(input: EnviarEmailInput): Promise<EnviarEmailR
       return {
         success: false,
         error: "O serviço de e-mail não conseguiu enviar agora. Tente novamente em instantes.",
+        incerto: true,
       };
     }
   } catch (err) {
@@ -338,6 +341,7 @@ export async function enviarEmail(input: EnviarEmailInput): Promise<EnviarEmailR
       error: timeout
         ? `Tempo esgotado (${CF_TIMEOUT_MS / 1000}s) ao enviar o e-mail. Tente novamente.`
         : "Falha de rede ao enviar o e-mail. Tente novamente.",
+      incerto: true,
     };
   }
 

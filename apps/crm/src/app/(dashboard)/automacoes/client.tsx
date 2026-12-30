@@ -834,6 +834,21 @@ const SISTEMA_AUTOMACOES: SistemaCard[] = [
       avisoDesligar: "As telas do Claude continuam só com leitura; nenhuma aprovação, mudança de etapa, tarefa ou mensagem sai por lá.",
     }],
   },
+  {
+    id: "conector_claude_envio",
+    nome: "Conector de envio do Claude",
+    descricao: "WhatsApp e e-mail enviados pelo chat do Claude com /easy-whatsapp e /easy-email, para lead ou qualquer contato informado.",
+    fluxo: [
+      "É um conector separado (/api/mcp-envio), só para enviar. A pessoa manda no chat com /easy-whatsapp ou /easy-email e o Claude pede permissão antes de cada envio, a não ser que ela tenha escolhido “sempre permitir”.",
+      "Só CEO/CTO conectados pelo Claude web/app usam. Limites: 30 mensagens por hora (15 para contatos fora do cadastro), uma por vez, sem repetir a mesma mensagem ao mesmo contato em 2 minutos.",
+      "Desligado, o Claude recebe um aviso e nada é enviado por esse caminho. Os botões das telas têm chave própria.",
+    ],
+    toggles: [{
+      chave: "conector_claude_envio",
+      label: "Envio pelo chat do Claude",
+      avisoDesligar: "Nenhum WhatsApp ou e-mail sai pelos comandos /easy-whatsapp e /easy-email até religar.",
+    }],
+  },
 ];
 
 /** Grids da seção (apresentação H4): editáveis = as 4 com intervalo (cards

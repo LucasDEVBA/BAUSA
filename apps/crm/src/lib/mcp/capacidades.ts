@@ -1,4 +1,4 @@
-import { JANELA_DUPLICATA_MS, LIMITE_ACOES_HORA, LIMITE_ENVIOS_HORA } from "./limites";
+import { JANELA_DUPLICATA_MS, LIMITE_ACOES_HORA, LIMITE_ENVIOS_AVULSOS_HORA, LIMITE_ENVIOS_HORA } from "./limites";
 import { VALIDADE_TOKEN_TELA_MS } from "./token-tela";
 
 // ════════════════════════════════════════════════════════════════════════
@@ -230,6 +230,35 @@ export const NUNCA_FAZ: readonly string[] = [
   "Não liga, não desliga e não edita fluxos, nem muda o escopo de envio: só mostra os números.",
   "Não envia mensagem em massa: cada envio é um lead, um texto revisado, um clique.",
   "O dossiê não traz endereço completo nem data de nascimento do atleta.",
+];
+
+// ── Conector de ENVIO (/api/mcp-envio): outro endereço, outra regra. A tela de
+// consentimento é a mesma para os dois (o pedido OAuth não diz qual endereço a
+// pessoa cadastrou), então ela mostra os dois lados, separados.
+export const ENVIO_DIRETO: readonly Capacidade[] = [
+  {
+    titulo: "Enviar WhatsApp com /easy-whatsapp",
+    detalhe: "Para um lead ou para qualquer número que você escrever, pelo WhatsApp da empresa.",
+    ferramentas: ["enviar_whatsapp"],
+  },
+  {
+    titulo: "Enviar e-mail com /easy-email",
+    detalhe: "Para um lead ou para qualquer endereço que você escrever, pela conta padrão da empresa.",
+    ferramentas: ["enviar_email"],
+  },
+  {
+    titulo: "Achar o contato pelo nome",
+    detalhe: "Procura o lead pelo nome para enviar. Mostra só nome, telefone e e-mail mascarados.",
+    ferramentas: ["buscar_contato"],
+  },
+];
+
+export const TRAVAS_ENVIO: readonly string[] = [
+  "Aqui não há quadro para clicar: a mensagem sai quando você manda no chat. O Claude pede a sua permissão antes de cada envio, a não ser que você escolha “sempre permitir”.",
+  "O Claude é instruído a enviar só com /easy-whatsapp ou /easy-email e a ignorar o conector no resto da conversa.",
+  `Limite por hora: ${LIMITE_ENVIOS_HORA} mensagens no total, ${LIMITE_ENVIOS_AVULSOS_HORA} delas para contatos fora do cadastro. Repetir pelo chat a mesma mensagem ao mesmo contato em menos de ${JANELA_DUPLICATA_MS / MINUTO_MS} minutos é bloqueado.`,
+  "Um contato por vez. Não envia para grupo nem para lista.",
+  "A chave em Automações › Sistema › Conector de envio do Claude desliga na hora.",
 ];
 
 /** Toda ferramenta citada pela tela (para o teste de cobertura). */

@@ -330,3 +330,73 @@ export async function enviarMensagemDireta(
 
   return { success: true, detalhe };
 }
+
+const numeroSchema = z.object({
+  /** E.164 já normalizado por quem chama (lib/mcp/telefone.ts). */
+  telefone: z.string().regex(/^\+[1-9]\d{7,14}$/, "Telefone inválido."),
+  nome: z.string().trim().max(120).optional(),
+  mensagem: z.string().trim().min(1, "Mensagem vazia.").max(MENSAGEM_MAX, `Mensagem muito longa (máx ${MENSAGEM_MAX}).`),
+});
+
+export type EnviarWhatsAppParaNumeroInput = z.input<typeof numeroSchema>;
+
+/**
+ * WhatsApp para um número já resolvido — de lead ou de fora do cadastro
+ * (conector de envio do Claude, /easy-whatsapp). Mesmo caminho custom da CF usado acima;
+ * o texto sai como está (sem placeholders de atleta). `incerto` = a chamada
+ * saiu e não foi confirmada: a mensagem pode ter chegado.
+ */
+export async function enviarWhatsAppParaNumero(
+  input: EnviarWhatsAppParaNumeroInput,
+): Promise<{ success: boolean; error?: string; detalhe?: string; incerto?: boolean }> {
+  if ((await getUserPapel()) !== "ceo") {
+    return { success: false, error: "Apenas o CEO pode enviar mensagem direta." };
+  }
+  const parsed = numeroSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  const { telefone, mensagem } = parsed.data;
+  const cfUrl = process.env.SEND_WHATSAPP_URL;
+  if (!cfUrl) return { success: false, error: "SEND_WHATSAPP_URL não configurada no ambiente do Engine." };
+
+  const envio = await chamarCloudFunction(cfUrl, {
+    // A CF exige athlete_name no record (vai só para o log dela).
+    record: { athlete_name: parsed.data.nome || "Contato" },
+    messageType: "meeting_confirmed",
+    customMessage: mensagem,
+    phone: telefone,
+  });
+  console.log({
+    level: envio.ok ? "info" : "error",
+    action: "whatsapp_por_numero",
+    destino: mask(telefone),
+    sucesso: envio.ok,
+    ...(envio.ok ? {} : { erro: envio.error }),
+  });
+  if (!envio.ok) return { success: false, error: envio.error, incerto: true };
+
+  const registrado = await registrarEnvioPorNumero(parsed.data.nome ?? null, telefone);
+  return { success: true, detalhe: registrado ? undefined : "Enviado, mas o registro em notificações falhou." };
+}
+
+/** Trilha visível no Engine. A mensagem JÁ saiu: falha aqui vira aviso, não erro. */
+async function registrarEnvioPorNumero(nome: string | null, telefone: string): Promise<boolean> {
+  try {
+    const supabase = await createAuditedSupabaseClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return false;
+    const { error } = await supabase.from("notificacoes").insert({
+      destinatario_id: user.id,
+      titulo: "WhatsApp enviado pelo Claude",
+      mensagem: `Mensagem pelo Claude (/easy-whatsapp) para ${nome ? `${nome} (${mask(telefone)})` : mask(telefone)}.`,
+      tipo: "mensagem_direta",
+      severidade: "baixa",
+    });
+    if (error) console.error({ level: "error", action: "whatsapp_por_numero_registro", message: error.message });
+    return !error;
+  } catch (e) {
+    console.error({ level: "error", action: "whatsapp_por_numero_registro", message: e instanceof Error ? e.message : String(e) });
+    return false;
+  }
+}

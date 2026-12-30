@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "easy-control": {
+      "type": "http",
+      "url": "https://bolsa-atleta-crm.vercel.app/api/mcp"
+    },
+    "easy-control-envio": {
+      "type": "http",
+      "url": "https://bolsa-atleta-crm.vercel.app/api/mcp-envio"
+    }
+  }
+}

@@ -23,7 +23,9 @@ vi.mock("./sessao-delegada", async (original) => ({
 }));
 
 import { registrarAcoes } from "./acoes";
-import type { ContextoServidor } from "./comum";
+import { sha256Hex, type ContextoServidor } from "./comum";
+import { conteudoPorEndereco } from "./contato-envio";
+import { SessaoDelegadaErro } from "./sessao-delegada";
 import { emitirTokenTela, validarTokenTela } from "./token-tela";
 
 const LEAD = "7f3a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
@@ -66,6 +68,7 @@ function adminFalso(redirectUris: string[], recentes: LinhaAcao[] = [], ativas: 
           const q = {
             eq: (col: string, v: unknown) => ((filtros[col] = v), q),
             gte: () => q,
+            order: () => q,
             maybeSingle: async () => ({ data: linhas.find((l) => l.idempotencia === filtros.idempotencia) ?? null, error: null }),
             then: (ok: (r: unknown) => unknown) => Promise.resolve({ data: [...recentes, ...linhas], error: null }).then(ok),
           };
@@ -98,14 +101,15 @@ function adminFalso(redirectUris: string[], recentes: LinhaAcao[] = [], ativas: 
   return { admin, linhas, updates, inserts };
 }
 
-async function conectar(redirectUris: string[], recentes: LinhaAcao[] = [], ativas: ChaveAtivas = {}, etapaDoDeal?: string) {
+async function conectar(redirectUris: string[], recentes: LinhaAcao[] = [], ativas: ChaveAtivas = {}, etapaDoDeal?: string, contato?: Record<string, unknown>) {
   const fake = adminFalso(redirectUris, recentes, ativas);
   m.admin = fake.admin;
   const supabase = {
     from: (tabela: string) => {
       const b: Record<string, unknown> = {};
       for (const k of ["select", "eq", "in", "is", "order", "limit", "maybeSingle"]) b[k] = () => b;
-      const data = tabela === "deals" ? (etapaDoDeal ? { etapa: etapaDoDeal } : null) : [];
+      const porTabela: Record<string, unknown> = { deals: etapaDoDeal ? { etapa: etapaDoDeal } : null, form_submissions: contato ?? null };
+      const data = tabela in porTabela ? porTabela[tabela] : [];
       b.then = (ok: (r: unknown) => unknown) => Promise.resolve({ data, error: null }).then(ok);
       return b;
     },
@@ -234,6 +238,35 @@ describe("ações das telas do Engine no Claude", () => {
     const reenvio = await client.callTool(envio(token, uuid()));
     expect(erro(reenvio)).toBe(true);
     expect(textoDe(reenvio)).toContain("pode ter chegado");
+    expect(m.enviarMensagemDireta).toHaveBeenCalledTimes(1);
+  });
+
+  it("should block a card whose message just went out through the /easy-whatsapp connector", async () => {
+    const contato = { athlete_name: "Ana", guardian_name: "Bia", guardian_whatsapp: "+5571999998888", address_country: "BR" };
+    const jaEnviada = {
+      acao: "enviar_whatsapp",
+      alvo_id: null,
+      payload_hash: sha256Hex(JSON.stringify({ acao: "enviar_whatsapp", conteudo: conteudoPorEndereco("whatsapp", "+5571999998888", "Olá, tudo bem com vocês?") })),
+      status: "ok",
+      created_at: new Date().toISOString(),
+    };
+    const { client } = await conectar(CLAUDE_AI, [jaEnviada], {}, undefined, contato);
+    const r = await client.callTool(envio(emitirTokenTela("u1", "c1")));
+    expect(textoDe(r)).toContain("acabou de ser enviada");
+    expect(m.enviarMensagemDireta).not.toHaveBeenCalled();
+  });
+
+  it("should let the person click again when the session failed before sending", async () => {
+    m.executarComoUsuario.mockRejectedValueOnce(new SessaoDelegadaErro("Não foi possível abrir a sessão da ação."));
+    const { client, linhas } = await conectar(CLAUDE_AI);
+    const token = emitirTokenTela("u1", "c1");
+    const chave = uuid();
+    expect(textoDe(await client.callTool(envio(token, chave)))).toBe("Não foi possível abrir a sessão da ação.");
+    expect(linhas[0]).toMatchObject({ status: "erro", idempotencia: chave });
+    expect(textoDe(await client.callTool(envio(token, chave)))).toBe(
+      "A tentativa anterior falhou: Não foi possível abrir a sessão da ação.. Clique de novo para tentar outra vez.",
+    );
+    expect(erro(await client.callTool(envio(token, uuid())))).toBe(false);
     expect(m.enviarMensagemDireta).toHaveBeenCalledTimes(1);
   });
 
