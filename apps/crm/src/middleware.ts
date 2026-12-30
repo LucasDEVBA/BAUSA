@@ -14,10 +14,10 @@ const PUBLIC_ROUTES = [
   "/.well-known/",
 ];
 
-// Conector do Claude (MCP): a própria rota valida o Bearer OAuth e responde
+// Conectores do Claude (MCP): a própria rota valida o Bearer OAuth e responde
 // 401 com WWW-Authenticate — redirect para /login quebraria o OAuth. Caminho
 // EXATO: uma rota /api/mcp-algo criada depois não fica pública sem querer.
-const PUBLIC_ROUTES_EXATAS = ["/api/mcp"];
+const PUBLIC_ROUTES_EXATAS = ["/api/mcp", "/api/mcp-envio"];
 
 // Telas que precisam VOLTAR para onde estavam depois do login (o consentimento
 // OAuth carrega o authorization_id na query — perdê-lo mata a conexão).

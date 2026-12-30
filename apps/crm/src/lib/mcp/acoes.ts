@@ -24,7 +24,7 @@ import {
   type ResultadoFerramenta,
 } from "./comum";
 import { LINK_AGENDAMENTO } from "./leituras-operacao";
-import { JANELA_DUPLICATA_MS, LIMITE_ACOES_HORA, LIMITE_ENVIOS_HORA } from "./limites";
+import { JANELA_DUPLICATA_MS, LIMITE_ACOES_HORA, LIMITE_ENVIOS_AVULSOS_HORA, LIMITE_ENVIOS_HORA } from "./limites";
 import { clienteDesenhaTelas } from "./redirect-consentimento";
 import { executarComoUsuario, SessaoDelegadaErro } from "./sessao-delegada";
 import { META_SO_TELA } from "./tela";
@@ -79,14 +79,27 @@ const TITULO_TAREFA_MAX = 200;
 const DESCRICAO_TAREFA_MAX = 2000;
 
 
-type ResultadoAcao = { ok: true; mensagem: string; dados?: Record<string, unknown> } | { ok: false; mensagem: string };
+export type ResultadoAcao = { ok: true; mensagem: string; dados?: Record<string, unknown> } | { ok: false; mensagem: string };
 
-interface PedidoAcao {
+export interface PedidoRegistrado {
   acao: NomeAcao;
+  /** null = destino fora do cadastro (só o conector de envio usa). */
   alvoId: string | null;
   idempotencia: string;
-  token: string;
   conteudo: unknown;
+}
+
+interface PedidoAcao extends PedidoRegistrado {
+  token: string;
+}
+
+/** O que muda entre os dois conectores que executam ações. */
+interface RegrasExecucao {
+  /** Chave em sistema_automacoes_ativas que desliga este caminho. */
+  toggle: string;
+  msgDesligada: string;
+  /** Fim da frase quando a MESMA intenção já falhou antes. */
+  aposFalha: string;
 }
 
 const camposComuns = {
@@ -103,6 +116,19 @@ const CHAVE_ATIVAS = "sistema_automacoes_ativas";
 const TOGGLE_ACOES = "conector_claude_acoes";
 const MSG_DESLIGADAS = "Ações pelo Claude desligadas em Automações → Sistema → Conector do Claude.";
 
+const REGRAS_TELA: RegrasExecucao = {
+  toggle: TOGGLE_ACOES,
+  msgDesligada: MSG_DESLIGADAS,
+  aposFalha: "Clique de novo para tentar outra vez.",
+};
+
+/** Conector de envio (/zap, /email): chave própria, sem depender da das telas. */
+export const REGRAS_ENVIO_DIRETO: RegrasExecucao = {
+  toggle: "conector_claude_envio",
+  msgDesligada: "Envio pelo chat desligado em Automações → Sistema → Conector de envio do Claude.",
+  aposFalha: "Pode ter chegado mesmo assim: confira a conversa antes. Para reenviar, aguarde 2 minutos ou mude o texto.",
+};
+
 /** O cliente OAuth desta conexão desenha as telas (claude.ai/claude.com)? */
 async function clientePodeAgir(admin: SupabaseClient, clientId: string): Promise<boolean> {
   const { data, error } = await admin.auth.admin.oauth.getClient(clientId);
@@ -114,17 +140,17 @@ async function clientePodeAgir(admin: SupabaseClient, clientId: string): Promise
 }
 
 /** Chave de /automacoes. Ausente = ligada (padrão dos toggles); erro ao ler = DESLIGADA. */
-async function acoesLigadas(admin: SupabaseClient): Promise<boolean> {
+async function acoesLigadas(admin: SupabaseClient, toggle: string): Promise<boolean> {
   const { data, error } = await admin.from("configuracoes_sistema").select("valor").eq("chave", CHAVE_ATIVAS).maybeSingle();
   if (error) {
     console.warn({ level: "warn", action: "mcp_acao_chave", message: error.message });
     return false;
   }
   const valor = (data?.valor ?? {}) as Record<string, unknown>;
-  return valor[TOGGLE_ACOES] !== false;
+  return valor[toggle] !== false;
 }
 
-async function verificarLimites(admin: SupabaseClient, ctx: ContextoServidor, pedido: PedidoAcao, hash: string) {
+async function verificarLimites(admin: SupabaseClient, ctx: ContextoServidor, pedido: PedidoRegistrado, hash: string) {
   const desde = new Date(Date.now() - JANELA_HORA_MS).toISOString();
   const { data, error } = await admin
     .from("mcp_acoes")
@@ -138,6 +164,11 @@ async function verificarLimites(admin: SupabaseClient, ctx: ContextoServidor, pe
   if (recentes.filter((r) => ACOES_ENVIO.has(r.acao)).length >= LIMITE_ENVIOS_HORA) {
     return `Limite de ${LIMITE_ENVIOS_HORA} mensagens por hora pelo Claude atingido. Use o Engine para envios em volume.`;
   }
+  const avulso = pedido.alvoId === null;
+  if (avulso && recentes.filter((r) => ACOES_ENVIO.has(r.acao) && r.alvo_id === null).length >= LIMITE_ENVIOS_AVULSOS_HORA) {
+    return `Limite de ${LIMITE_ENVIOS_AVULSOS_HORA} mensagens por hora para contatos fora do cadastro atingido.`;
+  }
+  const quem = avulso ? "contato" : "lead";
   const corte = Date.now() - JANELA_DUPLICATA_MS;
   const igual = recentes.find(
     (r) =>
@@ -150,12 +181,12 @@ async function verificarLimites(admin: SupabaseClient, ctx: ContextoServidor, pe
   // Erro também conta: timeout da CF pode ter entregue mesmo assim — reenvio
   // imediato arriscaria a família receber 2x.
   if (igual.status === "erro") {
-    return "Uma tentativa igual para este lead falhou há menos de 2 minutos e pode ter chegado mesmo assim. Confira a conversa; para reenviar, aguarde 2 minutos ou ajuste o texto.";
+    return `Uma tentativa igual para este ${quem} falhou há menos de 2 minutos e pode ter chegado mesmo assim. Confira a conversa; para reenviar, aguarde 2 minutos ou ajuste o texto.`;
   }
-  return "Esta mesma mensagem acabou de ser enviada para este lead.";
+  return `Esta mesma mensagem acabou de ser enviada para este ${quem}.`;
 }
 
-async function jaRegistrada(admin: SupabaseClient, ctx: ContextoServidor, pedido: PedidoAcao): Promise<boolean> {
+async function jaRegistrada(admin: SupabaseClient, ctx: ContextoServidor, pedido: PedidoRegistrado): Promise<boolean> {
   const { data, error } = await admin
     .from("mcp_acoes")
     .select("id")
@@ -167,7 +198,13 @@ async function jaRegistrada(admin: SupabaseClient, ctx: ContextoServidor, pedido
   return Boolean(data);
 }
 
-async function respostaRepetida(admin: SupabaseClient, ctx: ContextoServidor, pedido: PedidoAcao, hash: string) {
+async function respostaRepetida(
+  admin: SupabaseClient,
+  ctx: ContextoServidor,
+  pedido: PedidoRegistrado,
+  hash: string,
+  aposFalha: string,
+) {
   const { data, error } = await admin
     .from("mcp_acoes")
     .select("payload_hash, status, erro")
@@ -181,7 +218,7 @@ async function respostaRepetida(admin: SupabaseClient, ctx: ContextoServidor, pe
   }
   if (data.status === "ok") return ok({ ok: true, repetida: true, mensagem: "Esta ação já tinha sido feita." });
   if (data.status === "executando") return falha("Esta ação ainda está em andamento. Aguarde alguns segundos.");
-  return falha(`A tentativa anterior falhou: ${data.erro ?? "erro"}. Clique de novo para tentar outra vez.`);
+  return falha(`A tentativa anterior falhou: ${data.erro ?? "erro"}. ${aposFalha}`);
 }
 
 async function executarAcao(
@@ -191,17 +228,32 @@ async function executarAcao(
 ): Promise<ResultadoFerramenta> {
   const token = validarTokenTela(pedido.token, ctx.usuarioId, ctx.clientId);
   if (!token.ok) return falha("A sessão da tela expirou. Peça ao Claude para abrir a tela de novo.");
+  return executarRegistrada(ctx, pedido, REGRAS_TELA, fn);
+}
+
+/**
+ * Núcleo comum aos dois conectores que agem: cliente claude.ai, chave de
+ * liga/desliga, idempotência, limites, trilha em mcp_acoes e sessão delegada.
+ * Quem chama responde pela intenção humana: as telas exigem o token do quadro
+ * (executarAcao); o conector de envio depende do comando no chat (envio.ts).
+ */
+export async function executarRegistrada(
+  ctx: ContextoServidor,
+  pedido: PedidoRegistrado,
+  regras: RegrasExecucao,
+  fn: () => Promise<ResultadoAcao>,
+): Promise<ResultadoFerramenta> {
   if (!hasServiceKey()) return falha("Ações indisponíveis: Engine sem SUPABASE_SERVICE_KEY.");
   const admin = createAdminClient();
   if (!(await clientePodeAgir(admin, ctx.clientId))) {
     return falha("Ações só pelas telas do Claude (claude.ai ou app). Esta conexão é só de leitura.");
   }
-  if (!(await acoesLigadas(admin))) return falha(MSG_DESLIGADAS);
+  if (!(await acoesLigadas(admin, regras.toggle))) return falha(regras.msgDesligada);
 
   const hash = sha256Hex(JSON.stringify({ acao: pedido.acao, conteudo: pedido.conteudo }));
   // Repetição da MESMA intenção (duplo clique, retry da rede) responde antes
   // dos limites: senão o anti-duplicata trataria o 2º clique como envio novo.
-  if (await jaRegistrada(admin, ctx, pedido)) return respostaRepetida(admin, ctx, pedido, hash);
+  if (await jaRegistrada(admin, ctx, pedido)) return respostaRepetida(admin, ctx, pedido, hash, regras.aposFalha);
   const bloqueio = await verificarLimites(admin, ctx, pedido, hash);
   if (bloqueio) return falha(bloqueio);
 
@@ -217,7 +269,7 @@ async function executarAcao(
     })
     .select("id")
     .single();
-  if (registro.error?.code === "23505") return respostaRepetida(admin, ctx, pedido, hash);
+  if (registro.error?.code === "23505") return respostaRepetida(admin, ctx, pedido, hash, regras.aposFalha);
   if (registro.error || !registro.data) return falha(`Não foi possível registrar a ação: ${registro.error?.message ?? "sem id"}`);
 
   let resultado: ResultadoAcao;
@@ -271,7 +323,7 @@ function registrarSessaoTela(server: McpServer, ctx: ContextoServidor): void {
         if (!(await clientePodeAgir(admin, ctx.clientId))) {
           return indisponivel("Ações só pelas telas do Claude (claude.ai ou app). Esta conexão é só de leitura.");
         }
-        if (!(await acoesLigadas(admin))) return indisponivel(MSG_DESLIGADAS);
+        if (!(await acoesLigadas(admin, TOGGLE_ACOES))) return indisponivel(MSG_DESLIGADAS);
         const token = emitirTokenTela(ctx.usuarioId, ctx.clientId);
         if (!token) return indisponivel("Engine sem chave para assinar a sessão da tela.");
         const config = await carregarConfigEtapas(ctx);

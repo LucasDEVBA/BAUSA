@@ -729,6 +729,7 @@ const ativasSchema = z
     alerta_inatividade: z.boolean().optional(),
     // Lido pelo Engine (src/lib/mcp/acoes.ts), não por CF: fail-closed no erro.
     conector_claude_acoes: z.boolean().optional(),
+    conector_claude_envio: z.boolean().optional(),
   })
   .catchall(z.boolean());
 

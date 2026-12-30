@@ -95,12 +95,24 @@ test('1b: ações só pela tela, com clique humano, token, cliente claude.ai e i
     assert.match(bloco, /_meta: META_SO_TELA,/, `${nome}: ação listada para o modelo`);
     if (nome !== 'abrir_sessao_tela') assert.match(bloco, /executarAcao\(/, `${nome}: ação sem token/cliente/idempotência`);
   }
-  // Ordem das travas dentro de executarAcao.
-  const exec = corpoFuncao(acoes, 'async function executarAcao(');
-  const ordem = ['validarTokenTela(', 'hasServiceKey()', 'clientePodeAgir(admin, ctx.clientId)', 'acoesLigadas(admin)', 'jaRegistrada(', 'verificarLimites(', '.insert(', 'executarComoUsuario('];
-  const pos = ordem.map((p) => exec.indexOf(p));
-  pos.forEach((v, i) => assert.ok(v >= 0, `executarAcao: ${ordem[i]} sumiu`));
-  for (let i = 1; i < pos.length; i += 1) assert.ok(pos[i] > pos[i - 1], `executarAcao: ${ordem[i]} antes de ${ordem[i - 1]}`);
+  // Ordem das travas: o token da tela vem antes do núcleo (executarRegistrada),
+  // e nenhuma ferramenta da tela chama o núcleo direto (pularia o token).
+  const emOrdem = (nome, src, ordem) => {
+    const pos = ordem.map((p) => src.indexOf(p));
+    pos.forEach((v, i) => assert.ok(v >= 0, `${nome}: ${ordem[i]} sumiu`));
+    for (let i = 1; i < pos.length; i += 1) assert.ok(pos[i] > pos[i - 1], `${nome}: ${ordem[i]} antes de ${ordem[i - 1]}`);
+  };
+  emOrdem('executarAcao', corpoFuncao(acoes, 'async function executarAcao('), ['validarTokenTela(', 'if (!token.ok) return falha(', 'return executarRegistrada(ctx, pedido, REGRAS_TELA, fn);']);
+  for (const bloco of blocos) assert.ok(!/executarRegistrada\(\s*ctx/.test(bloco.split('\nfunction ')[0].split('\nexport ')[0]), 'ferramenta da tela pulando o token do quadro');
+  const exec = corpoFuncao(acoes, 'export async function executarRegistrada(');
+  emOrdem('executarRegistrada', exec, ['hasServiceKey()', 'clientePodeAgir(admin, ctx.clientId)', 'acoesLigadas(admin, regras.toggle)', 'jaRegistrada(', 'verificarLimites(', '.insert(', 'executarComoUsuario(']);
+  assert.match(acoes, /const REGRAS_TELA: RegrasExecucao = \{\s*toggle: TOGGLE_ACOES,/);
+  // Só o conector de envio (envio.ts) usa o núcleo sem o token da tela.
+  for (const arquivo of fontesCrm()) {
+    if (fs.readFileSync(arquivo, 'utf8').includes('executarRegistrada')) {
+      assert.ok(['acoes.ts', 'envio.ts'].includes(path.basename(arquivo)), `${arquivo} executa ação sem o token da tela`);
+    }
+  }
   assert.match(exec, /if \(registro\.error\?\.code === "23505"\) return respostaRepetida\(/, 'duplo clique executaria duas vezes');
   // A única tabela que o conector escreve direto é a trilha mcp_acoes; fora
   // dela, só LÊ a chave de liga/desliga (fail-closed: erro = desligada).
@@ -111,11 +123,12 @@ test('1b: ações só pela tela, com clique humano, token, cliente claude.ai e i
   assert.equal((acoes.match(/\.from\("configuracoes_sistema"\)/g) ?? []).length, 1);
   assert.ok(chave.includes('.from("configuracoes_sistema")') && !/\.(insert|update|upsert|delete)\(/.test(chave), 'chave das ações lida fora de acoesLigadas ou escrita');
   assert.match(chave, /if \(error\) \{[\s\S]*?return false;/, 'erro ao ler a chave tem de DESLIGAR as ações');
-  assert.match(chave, /return valor\[TOGGLE_ACOES\] !== false;/);
+  assert.match(chave, /return valor\[toggle\] !== false;/);
+  assert.match(acoes, /const TOGGLE_ACOES = "conector_claude_acoes";/);
   assert.match(acoes, /return clienteDesenhaTelas\(data\.redirect_uris\);/);
   const sessao = blocos.find((b) => /^\s*server,\s*"abrir_sessao_tela"/.test(b)) ?? '';
   assert.ok(sessao.indexOf('clientePodeAgir(') > 0 && sessao.indexOf('clientePodeAgir(') < sessao.indexOf('emitirTokenTela('), 'token entregue a cliente que não desenha telas');
-  assert.ok(sessao.indexOf('acoesLigadas(admin)') > 0 && sessao.indexOf('acoesLigadas(admin)') < sessao.indexOf('emitirTokenTela('), 'token entregue com as ações desligadas');
+  assert.ok(sessao.indexOf('acoesLigadas(admin, TOGGLE_ACOES)') > 0 && sessao.indexOf('acoesLigadas(admin, TOGGLE_ACOES)') < sessao.indexOf('emitirTokenTela('), 'token entregue com as ações desligadas');
   // Token SÓ no _meta: nunca no texto (o que um modelo leria).
   assert.match(sessao, /_meta: \{ \[META_TOKEN_TELA\]: token \}/, 'token da tela fora do _meta');
   const textoSessao = sessao.slice(sessao.indexOf('...ok({'), sessao.indexOf('_meta: { [META_TOKEN_TELA]'));
@@ -176,7 +189,9 @@ test('2: auth exige Bearer OAuth (client_id), emissor do projeto e papel CEO/CTO
   assert.match(auth, /const PAPEIS_PERMITIDOS = new Set\(\["ceo", "cto"\]\);/);
   assert.match(auth, /perfil\.data\.ativo === false/, 'usuário desativado continuaria lendo o CRM');
   assert.match(auth, /global: \{ headers: \{ Authorization: `Bearer \$\{token\}` \} \}/, 'consultas têm de rodar com o token do usuário (RLS)');
-  assert.match(auth, /`Bearer resource_metadata="\$\{urlMetadadosRecurso\(origem\)\}"`/, 'sem o desafio o Claude não descobre o OAuth');
+  assert.match(auth, /`Bearer resource_metadata="\$\{urlMetadadosRecurso\(origem, caminho\)\}"`/, 'sem o desafio o Claude não descobre o OAuth');
+  // Sem caminho = conector principal; só o de envio passa o dele.
+  assert.match(auth, /urlMetadadosRecurso = \(origem: string, caminho: CaminhoConector = CAMINHO_MCP\)/);
   assert.match(auth, /if \(cabecalho\?\.alg !== ALG_ESPERADO \|\| typeof cabecalho\.kid !== "string"/, 'token forjado forçaria ida à rede a cada request');
   assert.match(auth, /if \(error && ehFalhaTransitoria\(error\)\) return \{ ok: false, resposta: respostaIndisponivel\(\) \};/, 'pane do Supabase viraria "refaça o login"');
   // Stateless e só POST.
@@ -217,7 +232,7 @@ test('4: middleware — conector público (se protege sozinho) e consentimento v
   const raiz = crm('middleware.ts');
   const src = crm('src', 'middleware.ts');
   assert.equal(raiz, src, 'os dois middlewares do Engine divergiram (qual vale depende do build)');
-  assert.match(src, /const PUBLIC_ROUTES_EXATAS = \["\/api\/mcp"\];/, '/api/mcp tem de ser EXATO (rota nova não fica pública sem querer)');
+  assert.match(src, /const PUBLIC_ROUTES_EXATAS = \["\/api\/mcp", "\/api\/mcp-envio"\];/, 'conectores têm de ser caminhos EXATOS (rota nova não fica pública sem querer)');
   assert.match(src, /PUBLIC_ROUTES_EXATAS\.includes\(pathname\)/);
   assert.ok(src.includes('"/.well-known/",'), 'descoberta OAuth caindo no /login quebra o Claude');
   assert.ok(!/PUBLIC_ROUTES = \[[^\]]*"\/oauth/.test(src), 'consentimento NÃO pode ser público');
