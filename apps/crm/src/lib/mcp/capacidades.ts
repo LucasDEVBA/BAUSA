@@ -74,14 +74,15 @@ export const CONSULTAS: readonly GrupoCapacidades[] = [
     titulo: "WhatsApp e e-mail",
     itens: [
       {
-        titulo: "Caixa do WhatsApp",
+        titulo: "Conversas do WhatsApp",
         detalhe:
-          "Quem está esperando resposta da equipe, primeiro contato nunca respondido, conversas esperando a família e quem respondeu ao link de agendamento sem agendar. Grupos ficam de fora.",
+          "Todas as conversas, com busca por nome ou número e a prévia da última mensagem: quem espera resposta da equipe, primeiro contato nunca respondido, quem ainda não respondeu e quem respondeu ao link sem agendar. Grupos ficam de fora.",
         ferramentas: ["caixa_whatsapp"],
       },
       {
-        titulo: "Conversa de WhatsApp",
-        detalhe: "As últimas mensagens trocadas com a família de um lead (registradas desde julho de 2026).",
+        titulo: "Uma conversa do WhatsApp",
+        detalhe:
+          "As últimas mensagens de um lead ou de um número (registradas desde julho de 2026) e se a pessoa recebeu, leu e respondeu.",
         ferramentas: ["conversa_whatsapp"],
       },
       {
@@ -241,6 +242,11 @@ export const ENVIO_DIRETO: readonly Capacidade[] = [
     titulo: "Enviar WhatsApp com /easy-whatsapp",
     detalhe: "Para um lead ou para qualquer número que você escrever, pelo WhatsApp da empresa.",
     ferramentas: ["enviar_whatsapp"],
+  },
+  {
+    titulo: "Ver se a pessoa recebeu, leu e respondeu",
+    detalhe: "Depois do envio, a tela mostra a conversa com aquele número e se atualiza sozinha por alguns minutos.",
+    ferramentas: ["acompanhar_conversa"],
   },
   {
     titulo: "Enviar e-mail com /easy-email",

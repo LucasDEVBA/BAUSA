@@ -1,7 +1,7 @@
 {
   "name": "easy-control",
   "displayName": "Easy Control",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Atalhos do Easy Control no chat: enviar WhatsApp e e-mail, ver leads, fila de aprovação, pipeline, conversas, agenda e o resumo do dia.",
   "author": { "name": "Bolsa Atleta USA", "url": "https://bolsaatletausa.com" },
   "license": "UNLICENSED"

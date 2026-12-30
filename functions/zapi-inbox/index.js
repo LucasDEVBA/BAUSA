@@ -18,6 +18,11 @@ const https = require('https');
 // (?token=WEBHOOK_SECRET), validado contra o env. Idempotência: UNIQUE
 // (message_id) + Prefer: resolution=ignore-duplicates (Z-API faz retry).
 // Resposta sempre 200 para payloads não-mensagem (evita retry-storm).
+//
+// Avisos de entrega/leitura (MessageStatusCallback): gravados em
+// whatsapp_status_entrega pela RPC whatsapp_status_registrar. Só chegam se o
+// webhook "status da mensagem" da Z-API apontar para cá (docs/ATIVACAO.md).
+// Nunca viram linha no espelho nem são repassados aos Fluxos.
 // ════════════════════════════════════════════════════════════════════════
 
 // Token DEDICADO desta função (não o WEBHOOK_SECRET compartilhado): ele viaja
@@ -37,9 +42,14 @@ const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET;
 // stream p/ uat.whatsapp_mensagens enquanto o Engine lê public.
 const SUPABASE_SCHEMA = 'public';
 
-// Só callbacks de MENSAGEM viram linha; status/presença/conexão são ignorados
-// (sem allowlist, um webhook de status apontado aqui viraria linhas 'other').
+// Só callbacks de MENSAGEM viram linha; presença/conexão são ignorados e o de
+// status tem caminho próprio (sem allowlist, viraria linhas 'other').
 const TIPOS_CALLBACK_MENSAGEM = ['ReceivedCallback', 'SentCallback'];
+const TIPO_CALLBACK_STATUS = 'MessageStatusCallback';
+// SENT é o que o espelho já sabe e READ_BY_ME é a equipe lendo a família:
+// nenhum dos dois responde "o lead recebeu? leu?". PLAYED = ouviu o áudio.
+const STATUS_ENTREGA = { RECEIVED: 'entregue', READ: 'lida', PLAYED: 'lida' };
+const STATUS_IDS_MAX = 200;
 
 const PHONE_MIN = 10;
 const PHONE_MAX = 15;
@@ -186,6 +196,21 @@ function normalizarMensagem(p) {
     momment: momment ? new Date(momment).toISOString() : null,
     status: typeof p.status === 'string' && p.status ? p.status : null,
   };
+}
+
+/** Normaliza um aviso de entrega/leitura 1:1; null = não é aviso que interessa. */
+function normalizarStatus(p) {
+  if (!p || typeof p !== 'object' || p.type !== TIPO_CALLBACK_STATUS) return null;
+  // Em grupo cada participante gera o seu aviso: "leu" não diria quem leu.
+  if (p.isGroup === true || p.isGroup === 'true') return null;
+  const status = Object.hasOwn(STATUS_ENTREGA, p.status) ? STATUS_ENTREGA[p.status] : null;
+  const ids = (Array.isArray(p.ids) ? p.ids : [])
+    .filter((id) => typeof id === 'string' && id)
+    .slice(0, STATUS_IDS_MAX);
+  if (!status || ids.length === 0) return null;
+  // Horário impossível lançaria RangeError no toISOString → 500 → retry em loop.
+  const em = new Date(toEpochMs(p.momment) || Date.now());
+  return { ids, status, em: (Number.isNaN(em.getTime()) ? new Date() : em).toISOString() };
 }
 
 /**
@@ -419,6 +444,37 @@ async function ingestGrupo(g) {
 }
 
 /**
+ * Grava um aviso de entrega/leitura (idempotente e sem regredir: RPC).
+ * FAIL-OPEN: é enriquecimento. Falha aqui não vira 500, porque o retry da
+ * Z-API disputaria a fila com as mensagens, que são o produto desta função.
+ */
+async function registrarStatus({ ids, status, em }) {
+  try {
+    const r = await httpRequest(
+      `${SUPABASE_URL}/rest/v1/rpc/whatsapp_status_registrar`,
+      {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_SERVICE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+          'Content-Type': 'application/json',
+          'Content-Profile': SUPABASE_SCHEMA,
+        },
+      },
+      JSON.stringify({ p_ids: ids, p_status: status, p_em: em }),
+    );
+    if (r.statusCode >= 400) {
+      let pgCode = 'unknown';
+      try { pgCode = JSON.parse(r.body).code || 'unknown'; } catch { /* body não-JSON */ }
+      throw new Error(`rpc status ${r.statusCode} (code ${pgCode})`);
+    }
+    log('INFO', 'status_registrado', { status, mensagens: ids.length });
+  } catch (e) {
+    log('ERROR', 'status_falhou', { status, mensagens: ids.length, error: e.message });
+  }
+}
+
+/**
  * Grava o media_path de uma mensagem de GRUPO já inserida pela RPC.
  * Roda DEPOIS do gate de captura (achado LGPD da revisão adversarial: rehost
  * antes da RPC persistia mídia de grupo com captura DESLIGADA — bypass do
@@ -638,7 +694,12 @@ functions.http('zapiInbox', async (req, res) => {
     // ── 1:1 (fluxo original, 100% intacto — grupos já saíram acima) ──
     const row = normalizarMensagem(payload);
     if (!row) {
-      // Callback de status/presença — reconhece e encerra (sem retry).
+      const aviso = normalizarStatus(payload);
+      if (aviso) {
+        await registrarStatus(aviso);
+        return res.status(200).send({ success: true, status: true });
+      }
+      // Callback de presença/conexão/etc. — reconhece e encerra (sem retry).
       log('INFO', 'callback_ignorado', { tipoCallback });
       return res.status(200).send({ success: true, ignored: true });
     }

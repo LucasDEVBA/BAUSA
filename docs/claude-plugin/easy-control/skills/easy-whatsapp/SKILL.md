@@ -20,7 +20,7 @@ Formato livre depois do comando: para quem e o que dizer.
    - Se a pessoa ditou a mensagem, envie exatamente o que ela ditou.
    - Se ela deu só a ideia ("avisa que…"), escreva uma mensagem curta, em português, no tom dela, sem prometer bolsa.
 3. **Enviar.** Chame `enviar_whatsapp` uma vez. Não peça outra confirmação no chat quando destino e texto estão claros: o Claude já mostra o pedido de permissão.
-4. **Responder.** Diga para quem foi e repita o texto enviado. "Enviado" não quer dizer entregue nem lido.
+4. **Responder.** Diga em uma linha para quem foi. A tela do Easy Control abre com a conversa e mostra se a pessoa recebeu, leu e respondeu: não desenhe cartão nem espelho da mensagem e não afirme entrega ou leitura por conta própria.
 
 ## Limites
 
