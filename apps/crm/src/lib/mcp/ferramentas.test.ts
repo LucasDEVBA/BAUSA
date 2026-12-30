@@ -29,7 +29,7 @@ import { type ContextoMcp } from "./auth";
 import { ACOES_COM_CLIQUE, ferramentasDescritas, PREPAROS } from "./capacidades";
 import { criarServidorMcp } from "./ferramentas";
 
-type Resposta = { data: unknown; error: { message: string } | null; count?: number | null };
+type Resposta = { data: unknown; error: { message: string; code?: string } | null; count?: number | null };
 
 const ORIGEM = "https://engine.teste";
 const LEITURAS = [
@@ -64,7 +64,7 @@ function supabaseFalso(respostas: Record<string, Resposta>) {
   const from = vi.fn((tabela: string) => {
     const resposta = respostas[tabela] ?? { data: [], error: null, count: 0 };
     const builder: Record<string, unknown> = {};
-    for (const metodo of ["select", "eq", "neq", "in", "is", "gte", "lte", "lt", "not", "or", "order", "limit", "range", "maybeSingle"]) {
+    for (const metodo of ["select", "eq", "neq", "in", "is", "like", "gte", "lte", "lt", "not", "or", "order", "limit", "range", "maybeSingle"]) {
       builder[metodo] = (...args: unknown[]) => {
         filtros.push([tabela, metodo, ...args]);
         return builder;
@@ -244,11 +244,12 @@ describe("conector MCP do Engine", () => {
       },
       whatsapp_mensagens: {
         data: [
-          { momment: "2026-12-10T12:05:00Z", from_me: true, texto: "Resposta", tipo: "text" },
-          { momment: "2026-12-10T12:00:00Z", from_me: false, texto: "Pergunta", tipo: "text" },
+          { message_id: "m2", phone: "5571999998888", momment: "2026-12-10T12:05:00Z", from_me: true, texto: "Resposta", tipo: "text" },
+          { message_id: "m1", phone: "557199998888", momment: "2026-12-10T12:00:00Z", from_me: false, texto: "Pergunta", tipo: "text" },
         ],
         error: null,
       },
+      whatsapp_status_entrega: { data: null, error: { message: "relation does not exist", code: "PGRST205" } },
     });
     const r = await client.callTool({ name: "conversa_whatsapp", arguments: { lead_id: "7f3a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b" } });
     const dados = JSON.parse(textoDe(r)) as { mensagens: { de: string; texto: string }[] };
@@ -257,10 +258,30 @@ describe("conector MCP do Engine", () => {
       ["equipe", "Resposta"],
     ]);
     expect(supabase.from).toHaveBeenCalledWith("whatsapp_mensagens");
+    // Sem a tabela de avisos (Engine no ar antes da migration) a conversa abre e não inventa entrega.
+    expect(dados).toMatchObject({ avisos_entrega: "inativos", ultimo_envio: { recebeu: "sem_aviso", leu: "sem_aviso", respondeu: false } });
+  });
+
+  it("should open a conversation by phone, name the lead behind it and refuse an unclear target", async () => {
+    const lead = { id: "7f3a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b", athlete_name: "Pedro", guardian_name: "Mariana", guardian_whatsapp: "71999998888", athlete_whatsapp: null };
+    const { client, supabase } = await conectar({
+      vw_cadastros_situacao: { data: [{ ...lead, id: "outro", guardian_whatsapp: "11999998888" }, lead], error: null },
+      whatsapp_mensagens: { data: [{ message_id: "m1", phone: "557199998888", momment: "2026-12-10T12:00:00Z", from_me: false, texto: "Oi", tipo: "text" }], error: null },
+    });
+    const chamar = (args: Record<string, unknown>) => client.callTool({ name: "conversa_whatsapp", arguments: args });
+    const r = await chamar({ telefone: "(71) 99999-8888" });
+    expect(JSON.parse(textoDe(r))).toMatchObject({ lead_id: lead.id, atleta: "Pedro", telefone: "…8888", ultimo_envio: null, esperando_resposta_da_equipe: true });
+    expect(textoDe(r)).not.toContain("99998888");
+    const buscados = supabase.filtros.find((f) => f[0] === "whatsapp_mensagens" && f[1] === "in")?.[3];
+    expect(buscados).toEqual(expect.arrayContaining(["5571999998888", "557199998888"]));
+    for (const args of [{}, { telefone: "99999-8888" }, { telefone: "71999998888", lead_id: lead.id }]) {
+      expect((await chamar(args)).isError, JSON.stringify(args)).toBe(true);
+    }
   });
 
   describe("caixas e fluxos (só visualização)", () => {
     const LEAD = "7f3a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
+    const CONVERSA = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
     const FLUXO = "2c3d4e5f-6071-4b8c-9d0e-1f2a3b4c5d6e";
     const dadosDe = (r: unknown) => JSON.parse(textoDe(r)) as Record<string, unknown>;
     const horasAtras = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
@@ -269,8 +290,8 @@ describe("conector MCP do Engine", () => {
       const { client } = await conectar({
         whatsapp_mensagens: {
           data: [
-            { from_me: false, phone: "5571999998888", momment: horasAtras(2), created_at: horasAtras(2) },
-            { from_me: true, phone: "5571999998888", momment: horasAtras(30), created_at: horasAtras(30) },
+            { id: CONVERSA, message_id: "m1", texto: "Podemos  falar\namanhã?", tipo: "text", from_me: false, phone: "5571999998888", momment: horasAtras(2), created_at: horasAtras(2) },
+            { id: "x", from_me: true, phone: "5571999998888", momment: horasAtras(30), created_at: horasAtras(30) },
           ],
           error: null,
         },
@@ -291,27 +312,71 @@ describe("conector MCP do Engine", () => {
       });
       const r = await client.callTool({ name: "caixa_whatsapp", arguments: {} });
       expect(r.isError).toBeFalsy();
-      const dados = dadosDe(r) as { totais: Record<string, number>; aguardando_voce: Record<string, unknown>[] };
-      expect(dados.totais.aguardando_voce).toBe(1);
-      expect(dados.aguardando_voce[0]).toMatchObject({ lead_id: LEAD, classe_ia: "QUENTE", telefone: "…8888" });
+      const dados = dadosDe(r) as { totais: Record<string, number>; conversas: Record<string, unknown>[] };
+      expect(dados.totais).toMatchObject({ todas: 1, aguardando_voce: 1 });
+      expect(dados.conversas).toHaveLength(1);
+      expect(dados.conversas[0]).toMatchObject({
+        conversa_id: CONVERSA,
+        lead_id: LEAD,
+        classe_ia: "QUENTE",
+        telefone: "…8888",
+        estado: "aguardando_voce",
+        ultima_de: "familia",
+        previa: "Podemos falar amanhã?",
+        situacao: null,
+      });
       expect(textoDe(r)).not.toContain("5571999998888");
     });
 
     it("should count every conversation in the totals even when the list is cut", async () => {
       const mensagens = Array.from({ length: 150 }, (_, i) => ({
+        id: `c${i}`,
+        message_id: `m${i}`,
         from_me: true,
         phone: `55719${String(i).padStart(8, "0")}`,
-        momment: horasAtras(5),
-        created_at: horasAtras(5),
+        momment: horasAtras(i + 1),
+        created_at: horasAtras(i + 1),
       }));
       const { client } = await conectar({
         whatsapp_mensagens: { data: mensagens, error: null },
         form_submissions: { data: [], error: null },
+        whatsapp_status_entrega: { data: [{ message_id: "m0", entregue_em: horasAtras(1), lida_em: null, created_at: horasAtras(2.5) }], error: null },
       });
       const r = await client.callTool({ name: "caixa_whatsapp", arguments: {} });
-      const dados = dadosDe(r) as { totais: Record<string, number>; aguardando_familia: unknown[] };
+      const dados = dadosDe(r) as { totais: Record<string, number>; recentes: number; conversas: { conversa_id: string; situacao: string }[] };
       expect(dados.totais.aguardando_familia).toBe(150);
-      expect(dados.aguardando_familia).toHaveLength(20);
+      // 25 mais recentes + as 15 que esperam há mais tempo, sem repetir.
+      expect(dados.recentes).toBe(25);
+      expect(dados.conversas).toHaveLength(40);
+      expect(new Set(dados.conversas.map((c) => c.conversa_id)).size).toBe(40);
+      expect(dados.conversas.at(-1)?.conversa_id).toBe("c149");
+      // Com aviso, sem aviso ainda, e de antes de os avisos existirem.
+      expect(dados.conversas.slice(0, 3).map((c) => c.situacao)).toEqual(["entregue", "aguardando_entrega", "enviada"]);
+    });
+
+    it("should find a conversation by name or by any spelling of the number", async () => {
+      const { client } = await conectar({
+        whatsapp_mensagens: {
+          data: [
+            { id: "a", message_id: "ma", from_me: false, phone: "557199998888", momment: horasAtras(1), created_at: horasAtras(1) },
+            { id: "b", message_id: "mb", from_me: false, phone: "5511988887777", momment: horasAtras(2), created_at: horasAtras(2) },
+          ],
+          error: null,
+        },
+        form_submissions: {
+          data: [{ id: LEAD, athlete_name: "Pedro", guardian_name: "Mariana Araújo", athlete_whatsapp: null, guardian_whatsapp: "71999998888", qualification_classification: "MORNO", meeting_scheduled: false }],
+          error: null,
+        },
+      });
+      const achar = async (busca: string) => {
+        const dados = dadosDe(await client.callTool({ name: "caixa_whatsapp", arguments: { busca } })) as { periodo: string; conversas: { conversa_id: string }[] };
+        expect(dados.periodo).toBe("tudo");
+        return dados.conversas.map((c) => c.conversa_id);
+      };
+      expect(await achar("araujo")).toEqual(["a"]);
+      expect(await achar("(71) 99999-8888")).toEqual(["a"]);
+      expect(await achar("8888")).toEqual(["a", "b"]);
+      expect(await achar("ninguém")).toEqual([]);
     });
 
     it("should report an error when the leads cannot be read instead of nameless conversations", async () => {

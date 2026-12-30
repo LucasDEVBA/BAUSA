@@ -1,6 +1,6 @@
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { buscarTodasAsPaginas } from "@/lib/supabase-paginacao";
-import { nomeContatoResponsavel } from "@/lib/whatsapp-lead-lookup";
+import { nomeContatoResponsavel, phoneKey } from "@/lib/whatsapp-lead-lookup";
 import { getEtapasGanho } from "@/lib/actions/configuracoes";
 
 // ════════════════════════════════════════════════════════════════════════
@@ -616,8 +616,18 @@ const estadosVazios = (): EstadosConversa => ({
   linkRespondeuNaoAgendou: [],
 });
 
+/** Uma conversa com o balde em que ela caiu e a última mensagem (para prévia e situação). */
+export interface ConversaComEstado extends ConversaEstadoItem {
+  estado: Exclude<keyof EstadosConversa, "linkRespondeuNaoAgendou">;
+  linkSemAgendar: boolean;
+  /** whatsapp_mensagens.id da última mensagem. */
+  ultimaId: string;
+}
+
 /** Os baldes + o que a tela não usa e o conector precisa para não mentir. */
 export interface EstadosConversaLidos extends EstadosConversa {
+  /** Todas as conversas do período, da mais recente para a mais antiga (sem corte). */
+  todas: ConversaComEstado[];
   /** Quantas conversas há em cada balde ANTES do corte em LISTA_MAX. */
   totais: Record<keyof EstadosConversa, number>;
   /** Leituras secundárias que falharam (nomes dos leads, links): os baldes saem incompletos. */
@@ -662,6 +672,7 @@ export async function lerEstadosConversa(
 ): Promise<EstadosConversaLidos> {
   const vazio: EstadosConversaLidos = {
     ...estadosVazios(),
+    todas: [],
     totais: { aguardandoLead: 0, aguardandoVoce: 0, primeiroContatoSemResposta: 0, linkRespondeuNaoAgendou: 0 },
     falhas: [],
     truncado: false,
@@ -678,7 +689,7 @@ export async function lerEstadosConversa(
       (de, ate) =>
         supabase
           .from("whatsapp_mensagens")
-          .select("from_me, phone, momment, created_at")
+          .select("id, from_me, phone, momment, created_at")
           .eq("is_grupo", false)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
@@ -717,7 +728,7 @@ export async function lerEstadosConversa(
   if (linksRes.error) falhas.push("mensagens com o link de agendamento");
   if (leadsRes.error || leadsRes.truncado) falhas.push("cadastros dos leads (nomes e reuniões)");
 
-  type Msg = { from_me: boolean; phone: string; momment: string | null; created_at: string };
+  type Msg = { id: string; from_me: boolean; phone: string; momment: string | null; created_at: string };
   const tempoMs = (r: Msg) => Date.parse(r.momment ?? r.created_at);
   const rows = (msgsRes.data as Msg[]).filter(
     (r) => !CEO_TAIL || !r.phone.replace(/\D/g, "").endsWith(CEO_TAIL),
@@ -729,6 +740,16 @@ export async function lerEstadosConversa(
   // CEO 2026-08-23). Mesmo número p/ os dois = só o nome do atleta.
   type LeadInfo = { leadId: string; nome: string; classificacao: string | null; agendou: boolean };
   const leadPorTail = new Map<string, LeadInfo>();
+  // 2ª chance, só para quem o tail10 não acha: a Z-API entrega parte dos
+  // celulares SEM o 9º dígito e o cadastro guarda com ele (tail10 diferentes).
+  const leadPorChave = new Map<string, LeadInfo>();
+  const leadDe = (phone: string): LeadInfo | undefined =>
+    leadPorTail.get(tail10(phone)) ?? leadPorChave.get(phoneKey(phone));
+  const guardar = (whatsapp: string | null, tail: string, info: LeadInfo) => {
+    leadPorTail.set(tail, info);
+    const chave = phoneKey(whatsapp);
+    if (chave && !leadPorChave.has(chave)) leadPorChave.set(chave, info);
+  };
   for (const l of (leadsRes.data ?? []) as Array<{
     id: string;
     athlete_name: string;
@@ -746,10 +767,10 @@ export async function lerEstadosConversa(
     const tAtleta = l.athlete_whatsapp ? tail10(l.athlete_whatsapp) : "";
     const tResp = l.guardian_whatsapp ? tail10(l.guardian_whatsapp) : "";
     if (tAtleta.length >= 8 && !leadPorTail.has(tAtleta)) {
-      leadPorTail.set(tAtleta, { ...base, nome: l.athlete_name });
+      guardar(l.athlete_whatsapp, tAtleta, { ...base, nome: l.athlete_name });
     }
     if (tResp.length >= 8 && tResp !== tAtleta && !leadPorTail.has(tResp)) {
-      leadPorTail.set(tResp, {
+      guardar(l.guardian_whatsapp, tResp, {
         ...base,
         nome: nomeContatoResponsavel(l.guardian_name, l.athlete_name),
       });
@@ -766,6 +787,7 @@ export async function lerEstadosConversa(
 
   // Estado por conversa (rows já vêm DESC → o primeiro visto é o mais recente)
   type Estado = {
+    ultimaId: string;
     ultimaMs: number;
     ultimaFromMe: boolean;
     temNossa: boolean;
@@ -778,7 +800,7 @@ export async function lerEstadosConversa(
     const linkMs = primeiroLinkMs.get(r.phone);
     let e = porPhone.get(r.phone);
     if (!e) {
-      e = { ultimaMs: t, ultimaFromMe: r.from_me, temNossa: false, temLead: false, leadDepoisDoLinkMs: null };
+      e = { ultimaId: r.id, ultimaMs: t, ultimaFromMe: r.from_me, temNossa: false, temLead: false, leadDepoisDoLinkMs: null };
       porPhone.set(r.phone, e);
     }
     if (r.from_me) e.temNossa = true;
@@ -793,7 +815,7 @@ export async function lerEstadosConversa(
   const inicio = startMs(period);
   const agora = Date.now();
   const item = (phone: string, e: Estado): ConversaEstadoItem => {
-    const lead = leadPorTail.get(tail10(phone));
+    const lead = leadDe(phone);
     return {
       phone,
       leadId: lead?.leadId ?? null,
@@ -811,22 +833,24 @@ export async function lerEstadosConversa(
     linkRespondeuNaoAgendou: [],
   };
 
+  const todas: ConversaComEstado[] = [];
+
   for (const [phone, e] of porPhone) {
     // O filtro de período recorta pela ÚLTIMA atividade: os estados são a
     // situação ATUAL — o período só decide até onde olhar para trás.
     if (inicio !== null && e.ultimaMs < inicio) continue;
 
-    if (!e.temNossa && e.temLead) out.primeiroContatoSemResposta.push(item(phone, e));
-    else if (!e.ultimaFromMe && e.temNossa) out.aguardandoVoce.push(item(phone, e));
-    else if (e.ultimaFromMe) out.aguardandoLead.push(item(phone, e));
+    const conversa = item(phone, e);
+    const estado = e.ultimaFromMe ? "aguardandoLead" : e.temNossa ? "aguardandoVoce" : "primeiroContatoSemResposta";
+    out[estado].push(conversa);
 
-    if (e.leadDepoisDoLinkMs !== null) {
-      const lead = leadPorTail.get(tail10(phone));
-      // Sem lead casado não há registro de reunião de nenhum jeito — conta
-      // como "não agendou" (respondeu ao NOSSO link; é acionável igual).
-      if (!lead || !lead.agendou) out.linkRespondeuNaoAgendou.push(item(phone, e));
-    }
+    // Sem lead casado não há registro de reunião de nenhum jeito — conta
+    // como "não agendou" (respondeu ao NOSSO link; é acionável igual).
+    const linkSemAgendar = e.leadDepoisDoLinkMs !== null && !leadDe(phone)?.agendou;
+    if (linkSemAgendar) out.linkRespondeuNaoAgendou.push(conversa);
+    todas.push({ ...conversa, estado, linkSemAgendar, ultimaId: e.ultimaId });
   }
+  todas.sort((a, b) => b.ultimaEm.localeCompare(a.ultimaEm));
 
   // Mais antigo primeiro: quem espera há mais tempo aparece no topo.
   const totais = { ...vazio.totais };
@@ -835,5 +859,5 @@ export async function lerEstadosConversa(
     out[k].sort((a, b) => b.diasNoEstado - a.diasNoEstado);
     out[k] = out[k].slice(0, LISTA_MAX);
   }
-  return { ...out, totais, falhas, truncado: msgsRes.truncado || linksRes.truncado };
+  return { ...out, todas, totais, falhas, truncado: msgsRes.truncado || linksRes.truncado };
 }

@@ -22,13 +22,14 @@ vi.mock("./sessao-delegada", async (original) => ({
   executarComoUsuario: m.executarComoUsuario,
 }));
 
-import { type ContextoMcp } from "./auth";
+import { CAMINHO_MCP_ENVIO, type ContextoMcp } from "./auth";
 import { ENVIO_DIRETO } from "./capacidades";
 import { sha256Hex } from "./comum";
 import { conteudoPorLead } from "./contato-envio";
 import { chaveEnvio, criarServidorEnvio } from "./envio";
 import { JANELA_DUPLICATA_MS, LIMITE_ENVIOS_AVULSOS_HORA, LIMITE_ENVIOS_HORA } from "./limites";
 import { SessaoDelegadaErro } from "./sessao-delegada";
+import { dominioTelaClaude, URI_TELA } from "./tela";
 
 const LEAD = "7f3a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
 const CLAUDE_AI = ["https://claude.ai/api/mcp/auth_callback"];
@@ -153,16 +154,50 @@ describe("conector de envio do Claude (/easy-whatsapp e /easy-email)", () => {
     m.enviarEmail.mockResolvedValue({ success: true });
   });
 
-  it("should expose only contact lookup and the two senders, flagged so the host asks first", async () => {
+  it("should expose only contact lookup, the two senders and the screen's follow-up, flagged so the host asks first", async () => {
     const { client } = await conectar();
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["buscar_contato", "enviar_email", "enviar_whatsapp"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["acompanhar_conversa", "buscar_contato", "enviar_email", "enviar_whatsapp"]);
     expect(ENVIO_DIRETO.flatMap((c) => c.ferramentas).sort()).toEqual(tools.map((t) => t.name).sort());
     for (const t of tools.filter((x) => x.name.startsWith("enviar_"))) {
       expect(t.annotations, t.name).toMatchObject({ readOnlyHint: false, destructiveHint: true });
       expect(t.description, t.name).toMatch(/Use SOMENTE quando a mensagem da pessoa pedir com o comando \/easy-(whatsapp|email) /);
     }
     expect(client.getInstructions()).toContain("Fora desses comandos, ignore este conector");
+    expect(client.getInstructions()?.length, "o Claude corta as instruções em ~2 KB").toBeLessThan(2000);
+    // O modelo dispara o envio; a conversa da família só a TELA busca.
+    const ui = (nome: string) => tools.find((t) => t.name === nome)?._meta?.ui;
+    expect(ui("enviar_whatsapp")).toMatchObject({ resourceUri: URI_TELA });
+    expect(ui("acompanhar_conversa")).toMatchObject({ visibility: ["app"] });
+    expect(ui("enviar_email")).toBeUndefined();
+  });
+
+  it("should serve the screen under the send connector's own address", async () => {
+    const { client } = await conectar();
+    const { contents } = await client.readResource({ uri: URI_TELA });
+    expect(contents[0]._meta?.ui).toMatchObject({ domain: dominioTelaClaude("https://engine.teste", CAMINHO_MCP_ENVIO) });
+    expect(dominioTelaClaude("https://engine.teste", CAMINHO_MCP_ENVIO)).not.toBe(dominioTelaClaude("https://engine.teste"));
+  });
+
+  it("should show the screen whether the person received, read and answered, without exposing the number", async () => {
+    const { chamar } = await conectar({
+      tabelas: {
+        whatsapp_mensagens: [
+          { message_id: "m2", phone: "5571999998888", from_me: false, texto: "Recebi, obrigada!", tipo: "text", momment: "2026-12-30T12:04:00Z", sender_name: "Bia" },
+          { message_id: "m1", phone: "557199998888", from_me: true, texto: "Olá", tipo: "text", momment: "2026-12-30T12:00:00Z", sender_name: null },
+        ],
+        whatsapp_status_entrega: [{ message_id: "m1", entregue_em: "2026-12-30T12:00:05Z", lida_em: "2026-12-30T12:03:00Z", created_at: "2026-12-30T11:00:00Z" }],
+      },
+    });
+    const r = await chamar("acompanhar_conversa", { telefone: NUMERO });
+    expect(JSON.parse(r.texto)).toMatchObject({
+      telefone: "…8888",
+      nome_whatsapp: "Bia",
+      ultimo_envio: { recebeu: "sim", leu: "sim", leu_em: "2026-12-30T12:03:00Z", respondeu: true, respondeu_em: "2026-12-30T12:04:00Z" },
+      mensagens: [{ de: "equipe", texto: "Olá", situacao: "lida" }, { de: "familia", texto: "Recebi, obrigada!" }],
+    });
+    expect(r.texto).not.toContain("999998888");
+    expect((await chamar("acompanhar_conversa", {})).erro).toBe(true);
   });
 
   it("should send a WhatsApp to a number outside the CRM, normalized to E.164", async () => {

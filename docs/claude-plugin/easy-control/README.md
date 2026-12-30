@@ -10,7 +10,7 @@ Atalhos do Easy Control no chat do Claude. Digite `/easy` na caixa de mensagem e
 | `/easy-lead` | Tudo sobre um lead | Easy Control |
 | `/easy-fila` | Fila de aprovação e preparo da decisão | Easy Control |
 | `/easy-pipeline` | Pipeline e mudança de etapa | Easy Control |
-| `/easy-conversas` | Quem está esperando resposta no WhatsApp e no e-mail | Easy Control |
+| `/easy-conversas` | As conversas do WhatsApp e do e-mail: quem recebeu, leu e respondeu | Easy Control |
 | `/easy-agenda` | Reuniões e tarefas | Easy Control |
 
 ## Instalar
