@@ -342,7 +342,7 @@ export type EnviarWhatsAppParaNumeroInput = z.input<typeof numeroSchema>;
 
 /**
  * WhatsApp para um número já resolvido — de lead ou de fora do cadastro
- * (conector de envio do Claude, /zap). Mesmo caminho custom da CF usado acima;
+ * (conector de envio do Claude, /easy-whatsapp). Mesmo caminho custom da CF usado acima;
  * o texto sai como está (sem placeholders de atleta). `incerto` = a chamada
  * saiu e não foi confirmada: a mensagem pode ter chegado.
  */
@@ -389,7 +389,7 @@ async function registrarEnvioPorNumero(nome: string | null, telefone: string): P
     const { error } = await supabase.from("notificacoes").insert({
       destinatario_id: user.id,
       titulo: "WhatsApp enviado pelo Claude",
-      mensagem: `Mensagem pelo Claude (/zap) para ${nome ? `${nome} (${mask(telefone)})` : mask(telefone)}.`,
+      mensagem: `Mensagem pelo Claude (/easy-whatsapp) para ${nome ? `${nome} (${mask(telefone)})` : mask(telefone)}.`,
       tipo: "mensagem_direta",
       severidade: "baixa",
     });

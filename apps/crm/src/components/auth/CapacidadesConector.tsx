@@ -133,7 +133,7 @@ export function CapacidadesConector({ comAcoes }: { comAcoes: boolean }) {
         {comAcoes && (
           <Secao
             icone={Send}
-            titulo="Conector de envio (/zap e /email)"
+            titulo="Conector de envio (/easy-whatsapp e /easy-email)"
             resumo="É outro endereço (/api/mcp-envio). Só vale se você adicionou esse endereço no Claude."
           >
             <ListaCapacidades itens={ENVIO_DIRETO} />

@@ -2,8 +2,8 @@ import type { ContextoServidor } from "./comum";
 import { destinoDoCadastro } from "./telefone";
 
 // Quem recebe a mensagem de um lead, e a forma ÚNICA de descrever um envio.
-// O mesmo contato pode ser alcançado por três caminhos (quadro, /zap pelo nome,
-// /zap pelo número): o anti-duplicata só vê isso comparando pelo endereço.
+// O mesmo contato pode ser alcançado por três caminhos (quadro, /easy-whatsapp pelo nome,
+// /easy-whatsapp pelo número): o anti-duplicata só vê isso comparando pelo endereço.
 
 export type CanalEnvio = "whatsapp" | "email";
 

@@ -1,15 +1,15 @@
 ---
-name: zap
-description: Envia um WhatsApp pelo número da empresa usando o conector Easy Control Envio. Use SOMENTE quando a pessoa digitar /zap. Não use em conversa normal, rascunho, revisão de texto ou pergunta sobre mensagens.
+name: easy-whatsapp
+description: "Easy Control: enviar um WhatsApp pelo número da empresa, para um lead ou qualquer número informado. Não use em conversa normal, rascunho ou revisão de texto. Use SOMENTE quando a pessoa digitar /easy-whatsapp."
 ---
 
-# /zap: enviar WhatsApp
+# /easy-whatsapp: enviar WhatsApp
 
 Formato livre depois do comando: para quem e o que dizer.
 
-- `/zap João Silva: a reunião mudou para as 15h`
-- `/zap 71 99999-8888 oi, tudo bem?`
-- `/zap +1 305 555 0100 avisa que o contrato foi enviado`
+- `/easy-whatsapp João Silva: a reunião mudou para as 15h`
+- `/easy-whatsapp 71 99999-8888 oi, tudo bem?`
+- `/easy-whatsapp +1 305 555 0100 avisa que o contrato foi enviado`
 
 ## O que fazer
 

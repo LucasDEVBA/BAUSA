@@ -241,7 +241,7 @@ describe("ações das telas do Engine no Claude", () => {
     expect(m.enviarMensagemDireta).toHaveBeenCalledTimes(1);
   });
 
-  it("should block a card whose message just went out through the /zap connector", async () => {
+  it("should block a card whose message just went out through the /easy-whatsapp connector", async () => {
     const contato = { athlete_name: "Ana", guardian_name: "Bia", guardian_whatsapp: "+5571999998888", address_country: "BR" };
     const jaEnviada = {
       acao: "enviar_whatsapp",

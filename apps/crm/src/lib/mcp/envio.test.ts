@@ -145,7 +145,7 @@ async function conectar(cenario: Cenario = {}) {
   return { client, chamar, linhas: fake.linhas };
 }
 
-describe("conector de envio do Claude (/zap e /email)", () => {
+describe("conector de envio do Claude (/easy-whatsapp e /easy-email)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     m.executarComoUsuario.mockImplementation(async (_u: string, fn: () => Promise<unknown>) => fn());
@@ -160,7 +160,7 @@ describe("conector de envio do Claude (/zap e /email)", () => {
     expect(ENVIO_DIRETO.flatMap((c) => c.ferramentas).sort()).toEqual(tools.map((t) => t.name).sort());
     for (const t of tools.filter((x) => x.name.startsWith("enviar_"))) {
       expect(t.annotations, t.name).toMatchObject({ readOnlyHint: false, destructiveHint: true });
-      expect(t.description, t.name).toMatch(/Use SOMENTE quando a mensagem da pessoa pedir com o comando \/(zap|email)/);
+      expect(t.description, t.name).toMatch(/Use SOMENTE quando a mensagem da pessoa pedir com o comando \/easy-(whatsapp|email) /);
     }
     expect(client.getInstructions()).toContain("Fora desses comandos, ignore este conector");
   });

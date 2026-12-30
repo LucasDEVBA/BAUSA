@@ -237,12 +237,12 @@ export const NUNCA_FAZ: readonly string[] = [
 // pessoa cadastrou), então ela mostra os dois lados, separados.
 export const ENVIO_DIRETO: readonly Capacidade[] = [
   {
-    titulo: "Enviar WhatsApp com /zap",
+    titulo: "Enviar WhatsApp com /easy-whatsapp",
     detalhe: "Para um lead ou para qualquer número que você escrever, pelo WhatsApp da empresa.",
     ferramentas: ["enviar_whatsapp"],
   },
   {
-    titulo: "Enviar e-mail com /email",
+    titulo: "Enviar e-mail com /easy-email",
     detalhe: "Para um lead ou para qualquer endereço que você escrever, pela conta padrão da empresa.",
     ferramentas: ["enviar_email"],
   },
@@ -255,7 +255,7 @@ export const ENVIO_DIRETO: readonly Capacidade[] = [
 
 export const TRAVAS_ENVIO: readonly string[] = [
   "Aqui não há quadro para clicar: a mensagem sai quando você manda no chat. O Claude pede a sua permissão antes de cada envio, a não ser que você escolha “sempre permitir”.",
-  "O Claude é instruído a enviar só com /zap ou /email e a ignorar o conector no resto da conversa.",
+  "O Claude é instruído a enviar só com /easy-whatsapp ou /easy-email e a ignorar o conector no resto da conversa.",
   `Limite por hora: ${LIMITE_ENVIOS_HORA} mensagens no total, ${LIMITE_ENVIOS_AVULSOS_HORA} delas para contatos fora do cadastro. Repetir pelo chat a mesma mensagem ao mesmo contato em menos de ${JANELA_DUPLICATA_MS / MINUTO_MS} minutos é bloqueado.`,
   "Um contato por vez. Não envia para grupo nem para lista.",
   "A chave em Automações › Sistema › Conector de envio do Claude desliga na hora.",

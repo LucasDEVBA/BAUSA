@@ -1,14 +1,14 @@
 ---
-name: email
-description: Envia um e-mail pela conta da empresa usando o conector Easy Control Envio. Use SOMENTE quando a pessoa digitar /email. Não use em conversa normal, rascunho, revisão de texto ou pergunta sobre e-mails.
+name: easy-email
+description: "Easy Control: enviar um e-mail pela conta da empresa, para um lead ou qualquer endereço informado. Não use em conversa normal, rascunho ou revisão de texto. Use SOMENTE quando a pessoa digitar /easy-email."
 ---
 
-# /email: enviar e-mail
+# /easy-email: enviar e-mail
 
 Formato livre depois do comando: para quem, o assunto (opcional) e o que dizer.
 
-- `/email maria@exemplo.com: segue a confirmação da reunião de amanhã às 10h`
-- `/email João Silva, assunto Documentos: faltou o histórico escolar`
+- `/easy-email maria@exemplo.com: segue a confirmação da reunião de amanhã às 10h`
+- `/easy-email João Silva, assunto Documentos: faltou o histórico escolar`
 
 ## O que fazer
 

@@ -139,7 +139,7 @@ const REGRAS_TELA: RegrasExecucao = {
   chamadaPeloModelo: false,
 };
 
-/** Conector de envio (/zap, /email): chave própria, sem depender da das telas. */
+/** Conector de envio (/easy-whatsapp, /easy-email): chave própria, sem depender da das telas. */
 export const REGRAS_ENVIO_DIRETO: RegrasExecucao = {
   toggle: "conector_claude_envio",
   msgDesligada: "Envio pelo chat desligado em Automações → Sistema → Conector de envio do Claude.",

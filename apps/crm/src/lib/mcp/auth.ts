@@ -15,7 +15,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 // ════════════════════════════════════════════════════════════════════════
 
 export const CAMINHO_MCP = "/api/mcp";
-/** Conector só de envio (/zap, /email): outro endereço, mesma autenticação. */
+/** Conector só de envio (/easy-whatsapp, /easy-email): outro endereço, mesma autenticação. */
 export const CAMINHO_MCP_ENVIO = "/api/mcp-envio";
 export type CaminhoConector = typeof CAMINHO_MCP | typeof CAMINHO_MCP_ENVIO;
 export const CAMINHO_METADADOS_RECURSO = "/.well-known/oauth-protected-resource";

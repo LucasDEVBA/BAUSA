@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 /**
- * Conector de ENVIO do Claude (/zap e /email): mesmo transporte sem sessão e
+ * Conector de ENVIO do Claude (/easy-whatsapp e /easy-email): mesmo transporte sem sessão e
  * mesma autenticação do /api/mcp, com outro servidor — só as ferramentas de
  * lib/mcp/envio.ts. Separado para a pessoa ligar um sem o outro.
  */
