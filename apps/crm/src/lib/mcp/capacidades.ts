@@ -214,6 +214,7 @@ export const FERRAMENTAS_INTERNAS: readonly string[] = [
 ];
 
 export const TRAVAS: readonly string[] = [
+  "Não entra na conversa normal: o Claude é instruído a usar o Easy Control só com um atalho /easy-… ou quando você pede a ele pelo nome.",
   "Só CEO e CTO com conta ativa conectam e usam o conector.",
   "Ações só pelo Claude no site ou no app. Outro aplicativo conectado fica só com as consultas.",
   "Nada muda no Engine sem o seu clique em Confirmar ou Enviar no quadro.",
