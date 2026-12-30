@@ -785,7 +785,7 @@ const TIQUE_1 = '<svg viewBox="0 0 16 11" width="16" height="11" aria-hidden="tr
 const TIQUE_2 = '<svg viewBox="0 0 16 11" width="16" height="11" aria-hidden="true"><path d="M1 6l3 3 6-7.5M7.5 8.5l.5.5 6-7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const TIQUES: Record<string, { svg: string; classe: string; nome: string }> = {
   enviada: { svg: TIQUE_1, classe: "", nome: "Enviada" },
-  aguardando_entrega: { svg: TIQUE_1, classe: "", nome: "Enviada, ainda não chegou" },
+  aguardando_entrega: { svg: TIQUE_1, classe: "", nome: "Enviada, sem confirmação de entrega" },
   entregue: { svg: TIQUE_2, classe: "", nome: "Recebeu" },
   lida: { svg: TIQUE_2, classe: "tique-lida", nome: "Leu" },
   respondida: { svg: TIQUE_2, classe: "tique-lida", nome: "Respondeu depois" },
@@ -817,7 +817,7 @@ const quando = (iso: unknown): string => (diaDe(iso) === diaDe(new Date().toISOS
 function passosEnvio(u: Dados, aguardando: boolean): HTMLElement {
   const passo = (nome: string, estado: unknown, em: unknown): HTMLElement => {
     const feito = estado === "sim";
-    const detalhe = feito ? (em ? dataHora(em).replace(", ", " ") : "sim") : estado === "ainda_nao" ? "ainda não" : aguardando ? "aguardando" : "sem aviso";
+    const detalhe = feito ? (em ? dataHora(em).replace(", ", " ") : "sim") : estado === "ainda_nao" ? (nome === "Respondeu" ? "ainda não" : "sem confirmação") : aguardando ? "aguardando" : "sem aviso";
     return h("li", { class: `passo ${feito ? "passo-feito" : ""}` },
       h("span", { class: "passo-ponto", "aria-hidden": "true" }, feito ? "✓" : ""),
       h("span", { class: "passo-nome" }, nome),
@@ -834,7 +834,10 @@ function passosEnvio(u: Dados, aguardando: boolean): HTMLElement {
 function notaEnvio(d: Dados, u: Dados): string | null {
   if (u.respondeu) return null;
   if (d.avisos_entrega === "indisponiveis") return "Não deu para ler os avisos de entrega agora. Toque em Atualizar.";
-  if (d.avisos_entrega !== "ativos") return "O WhatsApp ainda não avisa o Easy Control quando a pessoa recebe ou lê. Por enquanto dá para ver se ela respondeu.";
+  if (d.avisos_entrega === "parados" && Date.parse(String(u.enviada_em)) > Date.parse(String(d.ultimo_aviso_em))) {
+    return `Os avisos de entrega do WhatsApp pararam de chegar em ${diaDe(d.ultimo_aviso_em)}. Por enquanto dá para ver se a pessoa respondeu.`;
+  }
+  if (d.avisos_entrega !== "ativos" && d.avisos_entrega !== "parados") return "O WhatsApp ainda não avisa o Easy Control quando a pessoa recebe ou lê. Por enquanto dá para ver se ela respondeu.";
   if (u.recebeu === "sem_aviso") return "Esta mensagem é de antes dos avisos de entrega: só dá para ver se a pessoa respondeu.";
   if (u.recebeu === "sim" && u.leu === "ainda_nao") return "Quem desliga a confirmação de leitura no WhatsApp nunca aparece como “Leu”.";
   return null;
@@ -882,6 +885,9 @@ interface EnvioRecente {
   em: string | null;
 }
 
+/** O que saiu pelo compositor, por lead: a conversa aberta depois mostra esta mensagem, não a anterior. */
+const enviosDaTela = new Map<string, EnvioRecente>();
+
 const SEM_CONFIRMACAO: Dados = { enviada_em: null, recebeu: "sem_aviso", leu: "sem_aviso", respondeu: false };
 
 /** Mensagens + o que acabou de ser enviado, enquanto o espelho não o registrou. */
@@ -891,7 +897,9 @@ function comEnvioRecente(d: Dados, enviada: EnvioRecente | null | undefined): { 
   if (!enviada) return { mensagens, ultimo, pendente: false };
   const desde = enviada.em ? Date.parse(enviada.em) - FOLGA_ENVIO_MS : 0;
   const registrada = mensagens.some((m) => m.de === "equipe" && String(m.texto ?? "").trim() === enviada.texto && Date.parse(String(m.em)) >= desde);
-  if (registrada) return { mensagens, ultimo, pendente: false };
+  // Lista cortada depois do envio: a mensagem só ficou para trás, não sumiu.
+  const ficouParaTras = d.ha_mais_antigas === true && enviada.em !== null && Date.parse(String(mensagens[0]?.em)) > Date.parse(enviada.em);
+  if (registrada || ficouParaTras) return { mensagens, ultimo, pendente: false };
   return {
     mensagens: [...mensagens, { de: "equipe", texto: enviada.texto, em: enviada.em, situacao: "enviada" }],
     ultimo: { ...SEM_CONFIRMACAO, enviada_em: enviada.em },
@@ -900,8 +908,9 @@ function comEnvioRecente(d: Dados, enviada: EnvioRecente | null | undefined): { 
 }
 
 function cabecaConversa(d: Dados, aoVoltar?: () => void): HTMLElement {
-  const nome = d.responsavel ?? d.nome ?? d.atleta ?? d.nome_whatsapp ?? `Número ${texto(d.telefone)}`;
-  const sub = [d.lead_id && d.atleta && d.atleta !== nome ? `Família de ${texto(d.atleta)}` : null, d.telefone].filter(Boolean).join(" · ");
+  const doAtleta = d.numero_de === "atleta" && Boolean(d.atleta);
+  const nome = (doAtleta ? d.atleta : d.responsavel) ?? d.nome ?? d.atleta ?? d.nome_whatsapp ?? `Número ${texto(d.telefone)}`;
+  const sub = [doAtleta ? "Atleta" : d.lead_id && d.atleta && d.atleta !== nome ? `Família de ${texto(d.atleta)}` : null, d.telefone].filter(Boolean).join(" · ");
   return h("div", { class: "conversa-cabeca" },
     aoVoltar ? h("button", { type: "button", class: "voltar so-estreito", onclick: aoVoltar, "aria-label": "Voltar para as conversas" }, "←") : null,
     avatar(nome),
@@ -924,10 +933,25 @@ function conversaViva(o: OpcoesConversa): HTMLElement {
   const el = h("section", { class: "conversa", tabindex: "-1", "aria-label": "Conversa" },
     topo, chat, falha, h("div", { class: "acoes conversa-rodape" }, acoes, atualizar, visto));
   let desenhado = "";
+  let acoesPara = "";
+
+  const enviada = (): EnvioRecente | null => {
+    if (o.enviada) return o.enviada;
+    const lead = dados?.lead_id;
+    return typeof lead === "string" && dados?.responder_neste_numero !== false ? (enviosDaTela.get(lead) ?? null) : null;
+  };
+  /** Vale continuar buscando sozinho? Só para mensagem recente, e por alguns minutos. */
+  const acompanhando = (): boolean => {
+    if (passo >= ESPERAS_S.length) return false;
+    const recente = enviada();
+    if (recente && !recente.em) return true;
+    const saidas = [recente?.em, obj(dados?.ultimo_envio).enviada_em].map((em) => Date.parse(String(em)) || 0);
+    return Date.now() - Math.max(...saidas) < ACOMPANHAR_ATE_MS;
+  };
 
   const pintarConversa = (d: Dados) => {
-    const { mensagens, ultimo, pendente } = comEnvioRecente(d, o.enviada);
-    const esperando = pendente && !erro && passo < ESPERAS_S.length;
+    const { mensagens, ultimo, pendente } = comEnvioRecente(d, enviada());
+    const esperando = pendente && !erro && (!dados || buscando || acompanhando());
     const nota = !ultimo || esperando || (pendente && erro) ? null : pendente ? NAO_APARECEU : notaEnvio(d, ultimo);
     // Nada mudou desde a última busca: não mexe na rolagem nem no texto selecionado.
     const agora = JSON.stringify([dados !== null, d.aviso, mensagens, ultimo, esperando, nota]);
@@ -949,7 +973,12 @@ function conversaViva(o: OpcoesConversa): HTMLElement {
     pintarConversa(d);
     falha.hidden = !erro;
     falha.textContent = erro ?? "";
-    if (dados && acoes.childElementCount === 0) acoes.replaceChildren(...(o.acoes?.(d) ?? []).filter((x): x is HTMLElement => x instanceof HTMLElement));
+    // Os botões apontam para UMA família: se o dono da conversa mudar, eles mudam junto.
+    const para = JSON.stringify([d.lead_id, d.destino_resposta, d.responder_neste_numero]);
+    if (dados && para !== acoesPara) {
+      acoesPara = para;
+      acoes.replaceChildren(...(o.acoes?.(d) ?? []).filter((x): x is HTMLElement => x instanceof HTMLElement));
+    }
     atualizar.setAttribute("aria-busy", String(buscando));
     atualizar.textContent = buscando ? "Atualizando…" : "Atualizar";
     visto.textContent = typeof d.consultado_em === "string" ? `Visto às ${horaDe(d.consultado_em)}` : "";
@@ -957,12 +986,9 @@ function conversaViva(o: OpcoesConversa): HTMLElement {
 
   const agendar = () => {
     clearTimeout(espera);
-    const enviadaEm = Date.parse(String(obj(dados?.ultimo_envio).enviada_em ?? ""));
-    const recente = Boolean(o.enviada) || Date.now() - enviadaEm < ACOMPANHAR_ATE_MS;
-    if (!recente || passo >= ESPERAS_S.length) return;
+    if (!acompanhando()) return;
     espera = setTimeout(() => {
       if (!el.isConnected) return; // a pessoa saiu desta conversa
-      if (document.hidden) return agendar();
       passo += 1;
       void buscar();
     }, ESPERAS_S[passo] * 1000);
@@ -986,17 +1012,20 @@ function conversaViva(o: OpcoesConversa): HTMLElement {
   };
 
   pintar();
-  const idade = Date.now() - Date.parse(String(dados?.consultado_em ?? ""));
-  if (!(idade < DADO_VELHO_MS)) setTimeout(() => void buscar());
-  else agendar();
+  const vistoEm = Date.parse(String(dados?.consultado_em ?? ""));
+  const enviadaEm = Date.parse(String(enviada()?.em ?? "")) || 0;
+  if (Date.now() - vistoEm < DADO_VELHO_MS && vistoEm >= enviadaEm) agendar();
+  else setTimeout(() => void buscar());
   return el;
 }
 
 /** Botões da conversa no conector de consultas (o de envio não tem ficha nem compositor). */
 function acoesDaConversa(d: Dados): Filho[] {
   if (typeof d.lead_id !== "string") return [h("span", { class: "item-meta" }, "Fora do cadastro: para responder, use /easy-whatsapp no chat.")];
+  // O envio vai para o número do cadastro (responsável, senão atleta), que pode não ser o desta conversa.
+  const rotuloEnvio = d.responder_neste_numero === false ? "Escrever para o responsável" : "Responder";
   return [
-    h("button", { type: "button", class: "primario", onclick: () => abrirCompositor({ id: d.lead_id, athlete_name: d.atleta, guardian_name: d.responsavel, guardian_whatsapp: d.telefone }, "whatsapp") }, "Responder"),
+    h("button", { type: "button", class: "primario", onclick: () => abrirCompositor({ id: d.lead_id, athlete_name: d.atleta, guardian_name: d.responsavel, guardian_whatsapp: d.destino_resposta ?? d.telefone }, "whatsapp") }, rotuloEnvio),
     h("button", { type: "button", onclick: () => void abrir("dossie_lead", { id: d.lead_id }) }, "Ficha"),
   ];
 }
@@ -1122,7 +1151,7 @@ function chipDaConversa(c: Dados): HTMLElement | null {
   if (c.estado === "primeiro_contato_sem_resposta") return chip(`Nunca respondida${ha}`, "chip-alerta");
   if (c.situacao === "lida") return chip("Leu, não respondeu", "chip-morno");
   if (c.situacao === "entregue") return chip("Recebeu, não respondeu");
-  if (c.situacao === "aguardando_entrega") return chip("Ainda não recebeu", "chip-alerta");
+  if (c.situacao === "aguardando_entrega") return chip("Sem confirmação de entrega", "chip-morno");
   return chip(`Sem resposta${ha}`);
 }
 
@@ -1177,7 +1206,8 @@ function telaCaixaWhatsapp(d: Dados, v: Visao): HTMLElement {
       ferramenta: "conversa_whatsapp",
       args,
       inicial,
-      aoMudar: (novo) => (ui.conversa = novo),
+      // A resposta de uma conversa já trocada não pode ficar guardada na linha da outra.
+      aoMudar: (novo) => { if (ui.aberta === args) ui.conversa = novo; },
       acoes: acoesDaConversa,
       aoVoltar: () => {
         ui.aberta = ui.conversa = null;
@@ -1388,9 +1418,12 @@ function telaCompositor(d: Dados, v: Visao): HTMLElement {
         if (canal === "email" && !assunto.value.trim()) return "Informe o assunto do e-mail.";
         return null;
       },
-      executar: (idem) => {
+      executar: async (idem) => {
         v.ui = { canal };
-        return executarAcao("acao_enviar_mensagem", { lead_id: leadId, canal, mensagem: mensagem.value.trim(), assunto: canal === "email" ? assunto.value.trim() : undefined }, idem);
+        const enviada: EnvioRecente = { texto: mensagem.value.trim(), em: new Date().toISOString() };
+        const r = await executarAcao("acao_enviar_mensagem", { lead_id: leadId, canal, mensagem: enviada.texto, assunto: canal === "email" ? assunto.value.trim() : undefined }, idem);
+        if (r.ok && canal === "whatsapp") enviosDaTela.set(leadId, enviada);
+        return r;
       },
       contar: () => `enviou ${canal === "whatsapp" ? "um WhatsApp" : "um e-mail"} para a família de ${citar(atleta)}: ${citar(mensagem.value.trim().slice(0, 300))}`,
     },

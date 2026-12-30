@@ -108,6 +108,12 @@ test('2: banco fora do ar não vira erro para a Z-API', async () => {
   assert.equal(r.status, 200);
 });
 
+test('2b: horário impossível não derruba a função', async () => {
+  const r = await receber({ ...AVISO, momment: 9e15 });
+  assert.equal(r.status, 200);
+  assert.match(r.pedidos[0].corpo.p_em, /^\d{4}-\d{2}-\d{2}T/);
+});
+
 test('3: o que não prova que o lead recebeu ou leu é ignorado', async () => {
   for (const troca of [
     { status: 'SENT' }, { status: 'READ_BY_ME' }, { status: 'toString' }, { status: undefined },

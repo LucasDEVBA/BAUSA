@@ -1,6 +1,7 @@
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { buscarTodasAsPaginas } from "@/lib/supabase-paginacao";
-import { nomeContatoResponsavel, phoneKey } from "@/lib/whatsapp-lead-lookup";
+import { variantesTelefone } from "@/lib/mcp/telefone";
+import { nomeContatoResponsavel } from "@/lib/whatsapp-lead-lookup";
 import { getEtapasGanho } from "@/lib/actions/configuracoes";
 
 // ════════════════════════════════════════════════════════════════════════
@@ -620,6 +621,8 @@ const estadosVazios = (): EstadosConversa => ({
 export interface ConversaComEstado extends ConversaEstadoItem {
   estado: Exclude<keyof EstadosConversa, "linkRespondeuNaoAgendou">;
   linkSemAgendar: boolean;
+  /** Atleta e responsável, para a busca: `nome` só traz o dono daquele número. */
+  nomes: string;
   /** whatsapp_mensagens.id da última mensagem. */
   ultimaId: string;
 }
@@ -730,25 +733,28 @@ export async function lerEstadosConversa(
 
   type Msg = { id: string; from_me: boolean; phone: string; momment: string | null; created_at: string };
   const tempoMs = (r: Msg) => Date.parse(r.momment ?? r.created_at);
-  const rows = (msgsRes.data as Msg[]).filter(
-    (r) => !CEO_TAIL || !r.phone.replace(/\D/g, "").endsWith(CEO_TAIL),
-  );
+  // As grafias pegam o número do CEO entregue sem o 9º dígito (o tail10 não pega).
+  const grafiasCeo = new Set(variantesTelefone(process.env.CEO_WHATSAPP));
+  const rows = (msgsRes.data as Msg[]).filter((r) => {
+    const digitos = r.phone.replace(/\D/g, "");
+    return !grafiasCeo.has(digitos) && !(CEO_TAIL && digitos.endsWith(CEO_TAIL));
+  });
 
   // Índice de leads por tail-10 dos DOIS telefones. O nome depende de QUAL
   // número casou: atleta = nome do atleta; responsável = padrão
   // "<responsável> - Resp - <atleta>" (nomeContatoResponsavel — pedido do
   // CEO 2026-08-23). Mesmo número p/ os dois = só o nome do atleta.
-  type LeadInfo = { leadId: string; nome: string; classificacao: string | null; agendou: boolean };
+  type LeadInfo = { leadId: string; nome: string; nomes: string; classificacao: string | null; agendou: boolean };
   const leadPorTail = new Map<string, LeadInfo>();
   // 2ª chance, só para quem o tail10 não acha: a Z-API entrega parte dos
   // celulares SEM o 9º dígito e o cadastro guarda com ele (tail10 diferentes).
-  const leadPorChave = new Map<string, LeadInfo>();
+  // Número inteiro, com DDI: nome errado numa conversa exporia outra família.
+  const leadPorGrafia = new Map<string, LeadInfo>();
   const leadDe = (phone: string): LeadInfo | undefined =>
-    leadPorTail.get(tail10(phone)) ?? leadPorChave.get(phoneKey(phone));
+    leadPorTail.get(tail10(phone)) ?? leadPorGrafia.get(phone.replace(/\D/g, ""));
   const guardar = (whatsapp: string | null, tail: string, info: LeadInfo) => {
     leadPorTail.set(tail, info);
-    const chave = phoneKey(whatsapp);
-    if (chave && !leadPorChave.has(chave)) leadPorChave.set(chave, info);
+    for (const g of variantesTelefone(whatsapp)) if (!leadPorGrafia.has(g)) leadPorGrafia.set(g, info);
   };
   for (const l of (leadsRes.data ?? []) as Array<{
     id: string;
@@ -761,6 +767,7 @@ export async function lerEstadosConversa(
   }>) {
     const base = {
       leadId: l.id,
+      nomes: `${l.athlete_name ?? ""} ${l.guardian_name ?? ""}`,
       classificacao: l.qualification_classification,
       agendou: l.meeting_scheduled === true,
     };
@@ -848,7 +855,7 @@ export async function lerEstadosConversa(
     // como "não agendou" (respondeu ao NOSSO link; é acionável igual).
     const linkSemAgendar = e.leadDepoisDoLinkMs !== null && !leadDe(phone)?.agendou;
     if (linkSemAgendar) out.linkRespondeuNaoAgendou.push(conversa);
-    todas.push({ ...conversa, estado, linkSemAgendar, ultimaId: e.ultimaId });
+    todas.push({ ...conversa, estado, linkSemAgendar, nomes: leadDe(phone)?.nomes ?? "", ultimaId: e.ultimaId });
   }
   todas.sort((a, b) => b.ultimaEm.localeCompare(a.ultimaEm));
 

@@ -75,6 +75,7 @@ AS $$
       FROM unnest(p_ids) AS i
      WHERE p_status IN ('entregue', 'lida')
        AND char_length(i) BETWEEN 1 AND 200
+     ORDER BY 1  -- ordem fixa: dois avisos simultâneos com os mesmos ids não se travam
     ON CONFLICT (message_id) DO UPDATE SET
       entregue_em = LEAST(s.entregue_em, EXCLUDED.entregue_em),
       lida_em     = LEAST(s.lida_em, EXCLUDED.lida_em),

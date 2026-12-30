@@ -208,8 +208,9 @@ function normalizarStatus(p) {
     .filter((id) => typeof id === 'string' && id)
     .slice(0, STATUS_IDS_MAX);
   if (!status || ids.length === 0) return null;
-  const momment = toEpochMs(p.momment);
-  return { ids, status, em: new Date(momment || Date.now()).toISOString() };
+  // Horário impossível lançaria RangeError no toISOString → 500 → retry em loop.
+  const em = new Date(toEpochMs(p.momment) || Date.now());
+  return { ids, status, em: (Number.isNaN(em.getTime()) ? new Date() : em).toISOString() };
 }
 
 /**

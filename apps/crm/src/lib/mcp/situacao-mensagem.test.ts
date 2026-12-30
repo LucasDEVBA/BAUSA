@@ -7,7 +7,8 @@ const equipe = (messageId: string, h: number, numero = "A"): MensagemConversa =>
 const familia = (h: number, numero = "A"): MensagemConversa => ({ messageId: `f${h}`, numero, daEquipe: false, em: hora(h) });
 const avisos = (...linhas: [string, number, number | null][]) =>
   new Map<string, AvisoEntrega>(linhas.map(([id, entregue, lida]) => [id, { entregueEm: hora(entregue), lidaEm: lida === null ? null : hora(lida) }]));
-const LIGADOS = hora(1);
+const LIGADOS = { desde: hora(1), ate: null };
+const DESLIGADOS = { desde: null, ate: null };
 
 describe("situação de cada mensagem da equipe", () => {
   it("should follow the notices: not yet, delivered, read", () => {
@@ -22,15 +23,16 @@ describe("situação de cada mensagem da equipe", () => {
 
   it("should never say 'not received' when the notices did not exist for that message", () => {
     const antes = classificarConversa([equipe("m", 0)], new Map(), LIGADOS);
-    const desligados = classificarConversa([equipe("m", 5)], new Map(), null);
-    for (const { situacoes, ultimoEnvio } of [antes, desligados]) {
+    const pararam = classificarConversa([equipe("m", 9)], new Map(), { desde: hora(1), ate: hora(8) });
+    const desligados = classificarConversa([equipe("m", 5)], new Map(), DESLIGADOS);
+    for (const { situacoes, ultimoEnvio } of [antes, pararam, desligados]) {
       expect(situacoes).toEqual(["enviada"]);
       expect(ultimoEnvio).toMatchObject({ recebeu: "sem_aviso", leu: "sem_aviso", respondeu: false });
     }
   });
 
   it("should take an answer as proof of delivery even without a notice", () => {
-    const { situacoes, ultimoEnvio } = classificarConversa([equipe("m", 2), familia(3)], new Map(), null);
+    const { situacoes, ultimoEnvio } = classificarConversa([equipe("m", 2), familia(3)], new Map(), DESLIGADOS);
     expect(situacoes).toEqual(["respondida", null]);
     expect(ultimoEnvio).toEqual({
       enviada_em: hora(2), recebeu: "sim", recebeu_em: null, leu: "sim", leu_em: null, respondeu: true, respondeu_em: hora(3),

@@ -15,6 +15,13 @@ export interface AvisoEntrega {
   lidaEm: string | null;
 }
 
+/** Período em que a falta de aviso significa algo. `ate` null = os avisos seguem chegando. */
+export interface CoberturaAvisos {
+  /** 1º aviso recebido na história; null = os avisos não estão ligados. */
+  desde: string | null;
+  ate: string | null;
+}
+
 export interface MensagemConversa {
   messageId: string;
   /** Chave do número (a família pode ter dois: responsável e atleta). */
@@ -37,22 +44,21 @@ interface FatosEnvio {
   em: string | null;
   aviso: AvisoEntrega | undefined;
   respondidaEm: string | null | undefined;
-  /** 1º aviso recebido na história; null = os avisos não estão ligados. */
-  avisosDesde: string | null;
+  cobertura: CoberturaAvisos;
 }
 
 /** A mensagem é de quando os avisos já chegavam? Só aí a falta de aviso significa algo. */
-const cobertaPorAvisos = (em: string | null, avisosDesde: string | null): boolean =>
-  em !== null && avisosDesde !== null && Date.parse(em) >= Date.parse(avisosDesde);
+const cobertaPorAvisos = (em: string | null, { desde, ate }: CoberturaAvisos): boolean =>
+  em !== null && desde !== null && Date.parse(em) >= Date.parse(desde) && (ate === null || Date.parse(em) <= Date.parse(ate));
 
 /** 1ª resposta da família depois da mensagem `i`, no mesmo número. undefined = não respondeu. */
 function respostaDepoisDe(mensagens: readonly MensagemConversa[], i: number): MensagemConversa | undefined {
   return mensagens.slice(i + 1).find((m) => !m.daEquipe && m.numero === mensagens[i].numero);
 }
 
-function acompanhar({ em, aviso, respondidaEm, avisosDesde }: FatosEnvio): Acompanhamento {
+function acompanhar({ em, aviso, respondidaEm, cobertura }: FatosEnvio): Acompanhamento {
   const respondeu = respondidaEm !== undefined;
-  const semFato: Confirmacao = cobertaPorAvisos(em, avisosDesde) ? "ainda_nao" : "sem_aviso";
+  const semFato: Confirmacao = cobertaPorAvisos(em, cobertura) ? "ainda_nao" : "sem_aviso";
   return {
     enviada_em: em,
     recebeu: respondeu || aviso ? "sim" : semFato,
@@ -82,7 +88,7 @@ export interface ConversaClassificada {
 export function classificarConversa(
   mensagens: readonly MensagemConversa[],
   avisos: ReadonlyMap<string, AvisoEntrega>,
-  avisosDesde: string | null,
+  cobertura: CoberturaAvisos,
 ): ConversaClassificada {
   let ultimoEnvio: Acompanhamento | null = null;
   const situacoes = mensagens.map((m, i) => {
@@ -92,7 +98,7 @@ export function classificarConversa(
       em: m.em,
       aviso: avisos.get(m.messageId),
       respondidaEm: resposta ? resposta.em : undefined,
-      avisosDesde,
+      cobertura,
     });
     ultimoEnvio = caminho;
     return situacaoDe(caminho);
