@@ -1,7 +1,7 @@
 import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/ext-apps/server";
 import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-import { CAMINHO_MCP } from "./auth";
+import { CAMINHO_MCP, type CaminhoConector } from "./auth";
 import { sha256Hex } from "./comum";
 import { HTML_TELA } from "./tela-html.generated";
 
@@ -25,11 +25,11 @@ export const META_TELA = { ui: { resourceUri: URI_TELA } };
 export const META_SO_TELA = { ui: { resourceUri: URI_TELA, visibility: ["app" as const] } };
 
 /** Origem dedicada da tela no Claude: hash da URL do servidor MCP (formato do host). */
-export function dominioTelaClaude(origem: string): string {
-  return `${sha256Hex(`${origem}${CAMINHO_MCP}`).slice(0, 32)}.claudemcpcontent.com`;
+export function dominioTelaClaude(origem: string, caminho: CaminhoConector = CAMINHO_MCP): string {
+  return `${sha256Hex(`${origem}${caminho}`).slice(0, 32)}.claudemcpcontent.com`;
 }
 
-function conteudoTela(uri: string, origem: string) {
+function conteudoTela(uri: string, origem: string, caminho: CaminhoConector) {
   return {
     contents: [
       {
@@ -38,7 +38,7 @@ function conteudoTela(uri: string, origem: string) {
         text: HTML_TELA,
         _meta: {
           ui: {
-            domain: dominioTelaClaude(origem),
+            domain: dominioTelaClaude(origem, caminho),
             prefersBorder: true,
             // A tela não busca nada na rede: tudo passa pela ponte do Claude.
             csp: { connectDomains: [], resourceDomains: [] },
@@ -49,15 +49,15 @@ function conteudoTela(uri: string, origem: string) {
   };
 }
 
-export function registrarTela(server: McpServer, origem: string): void {
+export function registrarTela(server: McpServer, origem: string, caminho: CaminhoConector = CAMINHO_MCP): void {
   const descricao = "Telas do BAUSA Engine (Easy Control) dentro do Claude.";
   registerAppResource(server, "Easy Control", URI_TELA, { description: descricao, mimeType: RESOURCE_MIME_TYPE }, () =>
-    conteudoTela(URI_TELA, origem),
+    conteudoTela(URI_TELA, origem, caminho),
   );
   server.registerResource(
     "Easy Control (versões anteriores)",
     new ResourceTemplate(`${PREFIXO_URI}{versao}`, { list: undefined }),
     { description: descricao, mimeType: RESOURCE_MIME_TYPE },
-    (uri) => conteudoTela(uri.href, origem),
+    (uri) => conteudoTela(uri.href, origem, caminho),
   );
 }
