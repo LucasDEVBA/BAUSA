@@ -12,7 +12,7 @@ import {
   fetchWarRoomMetrics,
 } from "@/lib/war-room-queries";
 
-import { ANOTACAO_LEITURA, executar, falha, MS_DIA, ok, type ContextoServidor } from "./comum";
+import { ANOTACAO_LEITURA, executar, falha, MS_DIA, ok, SO_QUANDO_CHAMADO, type ContextoServidor } from "./comum";
 import { META_TELA } from "./tela";
 
 // ════════════════════════════════════════════════════════════════════════
@@ -40,6 +40,7 @@ function registrarPainel(server: McpServer, ctx: ContextoServidor): void {
     {
       title: "Painel executivo",
       description:
+        SO_QUANDO_CHAMADO +
         "Os números do War Room: receita do mês, pipeline em aberto, taxa de conversão, deals ativos, famílias em " +
         "risco, leads na fila de aprovação, alertas críticos (deals sem próxima ação, parcelas atrasadas…) e as " +
         "próximas ações vencendo.",
@@ -109,6 +110,7 @@ function registrarCobranca(server: McpServer, ctx: ContextoServidor): void {
     {
       title: "Cobrança",
       description:
+        SO_QUANDO_CHAMADO +
         "Parcelas em aberto: as atrasadas e as que vencem nos próximos N dias, com valor, método e o atleta do " +
         "contrato. Totais em reais.",
       inputSchema: {
@@ -167,6 +169,7 @@ function registrarCac(server: McpServer, ctx: ContextoServidor): void {
     {
       title: "Marketing e CAC",
       description:
+        SO_QUANDO_CHAMADO +
         "Gasto de mídia, leads, clientes e custo de aquisição (por lead, por lead qualificado e por cliente) no " +
         "período, por canal e por mês — os números do /marketing.",
       inputSchema: { periodo: z.enum(PERIODOS_CAC).optional().describe("Padrão 90d") },
@@ -216,6 +219,7 @@ function registrarSaude(server: McpServer, ctx: ContextoServidor): void {
     {
       title: "Saúde do sistema",
       description:
+        SO_QUANDO_CHAMADO +
         "Os checks da aba Geral do /observabilidade: conexões (WhatsApp/Z-API, Supabase, Gemini, Calendar…) e rotinas " +
         "(entrada de leads, cobrança, sync…), cada um com ok/atenção/crítico, e o funil das últimas 24h. Automações e o " +
         "chatbot ficam fora deste conector.",

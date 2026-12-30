@@ -26,6 +26,17 @@ export const META_ORIGEM = "bausa/origem";
 /** Anotação de toda ferramenta de leitura (o modelo e a tela podem chamar). */
 export const ANOTACAO_LEITURA = { readOnlyHint: true, openWorldHint: false } as const;
 
+/**
+ * Abre a descrição de TODA ferramenta que o Claude enxerga no conector
+ * principal. Sem isto, "agenda", "tarefa" ou "e-mail" numa conversa qualquer
+ * puxavam o Easy Control (reclamação do dono, 30/12/2026). Repetido por
+ * ferramenta porque o Claude pode carregar cada uma sozinha, sem as
+ * instruções do servidor. Guard: tests/mcp-engine-invariants (teste 10).
+ */
+export const SO_QUANDO_CHAMADO =
+  "[Easy Control: use SOMENTE se a pessoa digitou um comando /easy-… ou pediu ao Easy Control (ou Engine) pelo nome, " +
+  "ou na continuação direta desse pedido. Assunto parecido não basta.] ";
+
 export const ok = (dados: unknown): ResultadoFerramenta => ({
   content: [{ type: "text", text: JSON.stringify(dados, null, 2) }],
 });
