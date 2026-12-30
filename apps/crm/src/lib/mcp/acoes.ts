@@ -23,8 +23,9 @@ import {
   type ContextoServidor,
   type ResultadoFerramenta,
 } from "./comum";
+import { conteudoPorLead, equivalentesDoQuadro } from "./contato-envio";
 import { LINK_AGENDAMENTO } from "./leituras-operacao";
-import { JANELA_DUPLICATA_MS, LIMITE_ACOES_HORA, LIMITE_ENVIOS_HORA } from "./limites";
+import { JANELA_DUPLICATA_MS, LIMITE_ACOES_HORA, LIMITE_ENVIOS_AVULSOS_HORA, LIMITE_ENVIOS_HORA } from "./limites";
 import { clienteDesenhaTelas } from "./redirect-consentimento";
 import { executarComoUsuario, SessaoDelegadaErro } from "./sessao-delegada";
 import { META_SO_TELA } from "./tela";
@@ -77,16 +78,41 @@ const MOTIVO_MAX = 500;
 const DETALHE_PERDA_MIN = 3;
 const TITULO_TAREFA_MAX = 200;
 const DESCRICAO_TAREFA_MAX = 2000;
+/** Prefixo em mcp_acoes.erro: a tentativa parou ANTES de agir, então não conta como envio. */
+const MARCA_NAO_SAIU = "[não executada] ";
 
+export type ResultadoAcao =
+  | { ok: true; mensagem: string; dados?: Record<string, unknown> }
+  /** naoSaiu: certeza de que nada foi feito (ausente = pode ter saído). */
+  | { ok: false; mensagem: string; naoSaiu?: boolean };
 
-type ResultadoAcao = { ok: true; mensagem: string; dados?: Record<string, unknown> } | { ok: false; mensagem: string };
-
-interface PedidoAcao {
+export interface PedidoRegistrado {
   acao: NomeAcao;
+  /** null = destino fora do cadastro (só o conector de envio usa). */
   alvoId: string | null;
   idempotencia: string;
-  token: string;
   conteudo: unknown;
+  /** O mesmo envio descrito como o outro caminho o registraria (anti-duplicata). */
+  equivalentes?: () => Promise<unknown[]>;
+}
+
+interface PedidoAcao extends PedidoRegistrado {
+  token: string;
+}
+
+/** O que muda entre os dois conectores que executam ações. */
+interface RegrasExecucao {
+  /** Chave em sistema_automacoes_ativas que desliga este caminho. */
+  toggle: string;
+  msgDesligada: string;
+  msgCliente: string;
+  /** Fim da frase quando a MESMA intenção já falhou antes. */
+  aposFalha: string;
+  /**
+   * Quem chama é o modelo: a chave é derivada do conteúdo (não de um clique),
+   * então o que não saiu libera a chave, e a 1ª falha já avisa da dúvida.
+   */
+  chamadaPeloModelo: boolean;
 }
 
 const camposComuns = {
@@ -103,6 +129,25 @@ const CHAVE_ATIVAS = "sistema_automacoes_ativas";
 const TOGGLE_ACOES = "conector_claude_acoes";
 const MSG_DESLIGADAS = "Ações pelo Claude desligadas em Automações → Sistema → Conector do Claude.";
 
+const MSG_SO_TELAS = "Ações só pelas telas do Claude (claude.ai ou app). Esta conexão é só de leitura.";
+
+const REGRAS_TELA: RegrasExecucao = {
+  toggle: TOGGLE_ACOES,
+  msgDesligada: MSG_DESLIGADAS,
+  msgCliente: MSG_SO_TELAS,
+  aposFalha: "Clique de novo para tentar outra vez.",
+  chamadaPeloModelo: false,
+};
+
+/** Conector de envio (/easy-whatsapp, /easy-email): chave própria, sem depender da das telas. */
+export const REGRAS_ENVIO_DIRETO: RegrasExecucao = {
+  toggle: "conector_claude_envio",
+  msgDesligada: "Envio pelo chat desligado em Automações → Sistema → Conector de envio do Claude.",
+  msgCliente: "O envio só funciona pelo Claude web ou app (claude.ai).",
+  aposFalha: "Pode ter chegado mesmo assim: confira antes de reenviar e não repita sem a pessoa pedir.",
+  chamadaPeloModelo: true,
+};
+
 /** O cliente OAuth desta conexão desenha as telas (claude.ai/claude.com)? */
 async function clientePodeAgir(admin: SupabaseClient, clientId: string): Promise<boolean> {
   const { data, error } = await admin.auth.admin.oauth.getClient(clientId);
@@ -114,48 +159,82 @@ async function clientePodeAgir(admin: SupabaseClient, clientId: string): Promise
 }
 
 /** Chave de /automacoes. Ausente = ligada (padrão dos toggles); erro ao ler = DESLIGADA. */
-async function acoesLigadas(admin: SupabaseClient): Promise<boolean> {
+async function acoesLigadas(admin: SupabaseClient, toggle: string): Promise<boolean> {
   const { data, error } = await admin.from("configuracoes_sistema").select("valor").eq("chave", CHAVE_ATIVAS).maybeSingle();
   if (error) {
     console.warn({ level: "warn", action: "mcp_acao_chave", message: error.message });
     return false;
   }
   const valor = (data?.valor ?? {}) as Record<string, unknown>;
-  return valor[TOGGLE_ACOES] !== false;
+  return valor[toggle] !== false;
 }
 
-async function verificarLimites(admin: SupabaseClient, ctx: ContextoServidor, pedido: PedidoAcao, hash: string) {
+interface LinhaRecente {
+  id: string;
+  acao: NomeAcao;
+  alvo_id: string | null;
+  payload_hash: string;
+  status: string;
+  erro: string | null;
+  created_at: string;
+}
+
+const hashDe = (acao: NomeAcao, conteudo: unknown): string => sha256Hex(JSON.stringify({ acao, conteudo }));
+
+/**
+ * Sem `propriaId`: conferência antes de registrar. Com ele (linha já gravada):
+ * conta só o que veio ANTES na ordem do banco — chamadas em paralelo passam
+ * juntas pela 1ª conferência e é aqui que a excedente ou repetida para.
+ */
+async function verificarLimites(
+  admin: SupabaseClient,
+  ctx: ContextoServidor,
+  pedido: PedidoRegistrado,
+  hashes: ReadonlySet<string>,
+  propriaId?: string,
+): Promise<string | null> {
   const desde = new Date(Date.now() - JANELA_HORA_MS).toISOString();
   const { data, error } = await admin
     .from("mcp_acoes")
-    .select("acao, alvo_id, payload_hash, status, created_at")
+    .select("id, acao, alvo_id, payload_hash, status, erro, created_at")
     .eq("usuario_id", ctx.usuarioId)
-    .gte("created_at", desde);
+    .gte("created_at", desde)
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true });
   if (error) return `Não foi possível conferir o limite de ações: ${error.message}`;
-  const recentes = (data ?? []) as { acao: NomeAcao; alvo_id: string | null; payload_hash: string; status: string; created_at: string }[];
+  const linhas = (data ?? []) as LinhaRecente[];
+  const fim = propriaId ? linhas.findIndex((l) => l.id === propriaId) : linhas.length;
+  if (fim < 0) return "Não foi possível conferir o limite de ações.";
+  const recentes = linhas.slice(0, fim);
   if (recentes.length >= LIMITE_ACOES_HORA) return `Limite de ${LIMITE_ACOES_HORA} ações por hora pelo Claude atingido.`;
   if (!ACOES_ENVIO.has(pedido.acao)) return null;
-  if (recentes.filter((r) => ACOES_ENVIO.has(r.acao)).length >= LIMITE_ENVIOS_HORA) {
+  const envios = recentes.filter((r) => ACOES_ENVIO.has(r.acao) && !r.erro?.startsWith(MARCA_NAO_SAIU));
+  if (envios.length >= LIMITE_ENVIOS_HORA) {
     return `Limite de ${LIMITE_ENVIOS_HORA} mensagens por hora pelo Claude atingido. Use o Engine para envios em volume.`;
   }
+  const avulso = pedido.alvoId === null;
+  if (avulso && envios.filter((r) => r.alvo_id === null).length >= LIMITE_ENVIOS_AVULSOS_HORA) {
+    return `Limite de ${LIMITE_ENVIOS_AVULSOS_HORA} mensagens por hora para contatos fora do cadastro atingido.`;
+  }
+  const quem = avulso ? "contato" : "lead";
   const corte = Date.now() - JANELA_DUPLICATA_MS;
-  const igual = recentes.find(
-    (r) =>
-      r.acao === pedido.acao &&
-      r.alvo_id === pedido.alvoId &&
-      r.payload_hash === hash &&
-      new Date(r.created_at).getTime() >= corte,
-  );
+  // O destino está DENTRO do hash (lead ou endereço): comparar alvo_id aqui
+  // deixaria passar o mesmo contato alcançado pelo nome e depois pelo número.
+  const igual = envios.find((r) => hashes.has(r.payload_hash) && new Date(r.created_at).getTime() >= corte);
   if (!igual) return null;
+  if (igual.status === "executando") return `Esta mesma mensagem para este ${quem} ainda está sendo enviada. Aguarde.`;
   // Erro também conta: timeout da CF pode ter entregue mesmo assim — reenvio
   // imediato arriscaria a família receber 2x.
   if (igual.status === "erro") {
-    return "Uma tentativa igual para este lead falhou há menos de 2 minutos e pode ter chegado mesmo assim. Confira a conversa; para reenviar, aguarde 2 minutos ou ajuste o texto.";
+    return `Uma tentativa igual para este ${quem} falhou há menos de 2 minutos e pode ter chegado mesmo assim. Confira a conversa; para reenviar, aguarde 2 minutos ou ajuste o texto.`;
   }
-  return "Esta mesma mensagem acabou de ser enviada para este lead.";
+  return `Esta mesma mensagem acabou de ser enviada para este ${quem}.`;
 }
 
-async function jaRegistrada(admin: SupabaseClient, ctx: ContextoServidor, pedido: PedidoAcao): Promise<boolean> {
+const semMarca = (erro: string | null): string | null =>
+  erro?.startsWith(MARCA_NAO_SAIU) ? erro.slice(MARCA_NAO_SAIU.length) : erro;
+
+async function jaRegistrada(admin: SupabaseClient, ctx: ContextoServidor, pedido: PedidoRegistrado): Promise<boolean> {
   const { data, error } = await admin
     .from("mcp_acoes")
     .select("id")
@@ -167,7 +246,13 @@ async function jaRegistrada(admin: SupabaseClient, ctx: ContextoServidor, pedido
   return Boolean(data);
 }
 
-async function respostaRepetida(admin: SupabaseClient, ctx: ContextoServidor, pedido: PedidoAcao, hash: string) {
+async function respostaRepetida(
+  admin: SupabaseClient,
+  ctx: ContextoServidor,
+  pedido: PedidoRegistrado,
+  hash: string,
+  aposFalha: string,
+) {
   const { data, error } = await admin
     .from("mcp_acoes")
     .select("payload_hash, status, erro")
@@ -181,7 +266,7 @@ async function respostaRepetida(admin: SupabaseClient, ctx: ContextoServidor, pe
   }
   if (data.status === "ok") return ok({ ok: true, repetida: true, mensagem: "Esta ação já tinha sido feita." });
   if (data.status === "executando") return falha("Esta ação ainda está em andamento. Aguarde alguns segundos.");
-  return falha(`A tentativa anterior falhou: ${data.erro ?? "erro"}. Clique de novo para tentar outra vez.`);
+  return falha(`A tentativa anterior falhou: ${semMarca(data.erro) ?? "erro"}. ${aposFalha}`);
 }
 
 async function executarAcao(
@@ -191,18 +276,35 @@ async function executarAcao(
 ): Promise<ResultadoFerramenta> {
   const token = validarTokenTela(pedido.token, ctx.usuarioId, ctx.clientId);
   if (!token.ok) return falha("A sessão da tela expirou. Peça ao Claude para abrir a tela de novo.");
+  return executarRegistrada(ctx, pedido, REGRAS_TELA, fn);
+}
+
+/**
+ * Núcleo comum aos dois conectores que agem: cliente claude.ai, chave de
+ * liga/desliga, idempotência, limites, trilha em mcp_acoes e sessão delegada.
+ * Quem chama responde pela intenção humana: as telas exigem o token do quadro
+ * (executarAcao); o conector de envio depende do comando no chat (envio.ts).
+ */
+export async function executarRegistrada(
+  ctx: ContextoServidor,
+  pedido: PedidoRegistrado,
+  regras: RegrasExecucao,
+  fn: () => Promise<ResultadoAcao>,
+): Promise<ResultadoFerramenta> {
   if (!hasServiceKey()) return falha("Ações indisponíveis: Engine sem SUPABASE_SERVICE_KEY.");
   const admin = createAdminClient();
   if (!(await clientePodeAgir(admin, ctx.clientId))) {
-    return falha("Ações só pelas telas do Claude (claude.ai ou app). Esta conexão é só de leitura.");
+    return falha(regras.msgCliente);
   }
-  if (!(await acoesLigadas(admin))) return falha(MSG_DESLIGADAS);
+  if (!(await acoesLigadas(admin, regras.toggle))) return falha(regras.msgDesligada);
 
-  const hash = sha256Hex(JSON.stringify({ acao: pedido.acao, conteudo: pedido.conteudo }));
+  const hash = hashDe(pedido.acao, pedido.conteudo);
   // Repetição da MESMA intenção (duplo clique, retry da rede) responde antes
   // dos limites: senão o anti-duplicata trataria o 2º clique como envio novo.
-  if (await jaRegistrada(admin, ctx, pedido)) return respostaRepetida(admin, ctx, pedido, hash);
-  const bloqueio = await verificarLimites(admin, ctx, pedido, hash);
+  if (await jaRegistrada(admin, ctx, pedido)) return respostaRepetida(admin, ctx, pedido, hash, regras.aposFalha);
+  const equivalentes = (await pedido.equivalentes?.()) ?? [];
+  const hashes = new Set([hash, ...equivalentes.map((c) => hashDe(pedido.acao, c))]);
+  const bloqueio = await verificarLimites(admin, ctx, pedido, hashes);
   if (bloqueio) return falha(bloqueio);
 
   const registro = await admin
@@ -217,29 +319,14 @@ async function executarAcao(
     })
     .select("id")
     .single();
-  if (registro.error?.code === "23505") return respostaRepetida(admin, ctx, pedido, hash);
+  if (registro.error?.code === "23505") return respostaRepetida(admin, ctx, pedido, hash, regras.aposFalha);
   if (registro.error || !registro.data) return falha(`Não foi possível registrar a ação: ${registro.error?.message ?? "sem id"}`);
 
-  let resultado: ResultadoAcao;
-  try {
-    resultado = await executarComoUsuario(ctx.usuarioId, fn);
-  } catch (e) {
-    const mensagem = e instanceof SessaoDelegadaErro ? e.message : "Erro inesperado ao executar a ação.";
-    console.error({ level: "error", action: "mcp_acao_excecao", acao: pedido.acao, usuarioId: ctx.usuarioId, message: e instanceof Error ? e.message : String(e) });
-    resultado = { ok: false, mensagem };
-  }
-
-  const fim = await admin
-    .from("mcp_acoes")
-    .update({
-      status: resultado.ok ? "ok" : "erro",
-      erro: resultado.ok ? null : resultado.mensagem.slice(0, ERRO_MAX),
-      finalizado_em: new Date().toISOString(),
-    })
-    .eq("id", registro.data.id);
-  if (fim.error) {
-    console.error({ level: "error", action: "mcp_acao_finalizar", acaoId: registro.data.id, message: fim.error.message });
-  }
+  const excedente = ACOES_ENVIO.has(pedido.acao) ? await verificarLimites(admin, ctx, pedido, hashes, registro.data.id) : null;
+  const resultado: ResultadoAcao = excedente
+    ? { ok: false, mensagem: excedente, naoSaiu: true }
+    : await rodarAcao(ctx, pedido, fn);
+  await finalizarRegistro(admin, registro.data.id, resultado, regras);
   console.log({
     level: resultado.ok ? "info" : "warn",
     action: "mcp_acao",
@@ -249,7 +336,35 @@ async function executarAcao(
     clientId: ctx.clientId,
     ok: resultado.ok,
   });
-  return resultado.ok ? ok({ ok: true, mensagem: resultado.mensagem, ...(resultado.dados ?? {}) }) : falha(resultado.mensagem);
+  if (resultado.ok) return ok({ ok: true, mensagem: resultado.mensagem, ...(resultado.dados ?? {}) });
+  const emDuvida = regras.chamadaPeloModelo && !resultado.naoSaiu;
+  return falha(emDuvida ? `${resultado.mensagem} ${regras.aposFalha}` : resultado.mensagem);
+}
+
+async function rodarAcao(ctx: ContextoServidor, pedido: PedidoRegistrado, fn: () => Promise<ResultadoAcao>): Promise<ResultadoAcao> {
+  try {
+    return await executarComoUsuario(ctx.usuarioId, fn);
+  } catch (e) {
+    console.error({ level: "error", action: "mcp_acao_excecao", acao: pedido.acao, usuarioId: ctx.usuarioId, message: e instanceof Error ? e.message : String(e) });
+    // A sessão é aberta antes de `fn`: se ela falhou, a ação nem começou.
+    if (e instanceof SessaoDelegadaErro) return { ok: false, mensagem: e.message, naoSaiu: true };
+    return { ok: false, mensagem: "Erro inesperado ao executar a ação." };
+  }
+}
+
+async function finalizarRegistro(admin: SupabaseClient, id: string, resultado: ResultadoAcao, regras: RegrasExecucao): Promise<void> {
+  const naoSaiu = !resultado.ok && resultado.naoSaiu === true;
+  const erro = resultado.ok ? null : `${naoSaiu ? MARCA_NAO_SAIU : ""}${resultado.mensagem}`.slice(0, ERRO_MAX);
+  const { error } = await admin
+    .from("mcp_acoes")
+    .update({
+      status: resultado.ok ? "ok" : "erro",
+      erro,
+      finalizado_em: new Date().toISOString(),
+      ...(naoSaiu && regras.chamadaPeloModelo ? { idempotencia: crypto.randomUUID() } : {}),
+    })
+    .eq("id", id);
+  if (error) console.error({ level: "error", action: "mcp_acao_finalizar", acaoId: id, message: error.message });
 }
 
 function registrarSessaoTela(server: McpServer, ctx: ContextoServidor): void {
@@ -269,9 +384,9 @@ function registrarSessaoTela(server: McpServer, ctx: ContextoServidor): void {
         if (!hasServiceKey()) return indisponivel("Engine sem SUPABASE_SERVICE_KEY.");
         const admin = createAdminClient();
         if (!(await clientePodeAgir(admin, ctx.clientId))) {
-          return indisponivel("Ações só pelas telas do Claude (claude.ai ou app). Esta conexão é só de leitura.");
+          return indisponivel(MSG_SO_TELAS);
         }
-        if (!(await acoesLigadas(admin))) return indisponivel(MSG_DESLIGADAS);
+        if (!(await acoesLigadas(admin, TOGGLE_ACOES))) return indisponivel(MSG_DESLIGADAS);
         const token = emitirTokenTela(ctx.usuarioId, ctx.clientId);
         if (!token) return indisponivel("Engine sem chave para assinar a sessão da tela.");
         const config = await carregarConfigEtapas(ctx);
@@ -317,7 +432,8 @@ function registrarEnvio(server: McpServer, ctx: ContextoServidor): void {
           alvoId: lead_id,
           idempotencia,
           token,
-          conteudo: { lead_id, canal, mensagem, assunto: assunto ?? null },
+          conteudo: conteudoPorLead(lead_id, canal, mensagem, assunto),
+          equivalentes: () => equivalentesDoQuadro(ctx, lead_id, canal, mensagem, assunto),
         },
         async () => {
           const r = await enviarMensagemDireta({ canal, leadId: lead_id, mensagem, assunto });

@@ -15,6 +15,9 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 // ════════════════════════════════════════════════════════════════════════
 
 export const CAMINHO_MCP = "/api/mcp";
+/** Conector só de envio (/easy-whatsapp, /easy-email): outro endereço, mesma autenticação. */
+export const CAMINHO_MCP_ENVIO = "/api/mcp-envio";
+export type CaminhoConector = typeof CAMINHO_MCP | typeof CAMINHO_MCP_ENVIO;
 export const CAMINHO_METADADOS_RECURSO = "/.well-known/oauth-protected-resource";
 const ESCOPOS_SUPORTADOS = ["openid", "email", "profile"] as const;
 const BEARER_RE = /^Bearer\s+([A-Za-z0-9._~+/=-]+)$/i;
@@ -44,18 +47,19 @@ const supabaseUrl = (): string => {
 /** Emissor dos tokens do servidor OAuth do Supabase (`iss`). */
 export const emissorOAuth = (): string => `${supabaseUrl()}/auth/v1`;
 
-export const urlRecursoMcp = (origem: string): string => `${origem}${CAMINHO_MCP}`;
+export const urlRecursoMcp = (origem: string, caminho: CaminhoConector = CAMINHO_MCP): string => `${origem}${caminho}`;
 
-export const urlMetadadosRecurso = (origem: string): string => `${origem}${CAMINHO_METADADOS_RECURSO}${CAMINHO_MCP}`;
+export const urlMetadadosRecurso = (origem: string, caminho: CaminhoConector = CAMINHO_MCP): string =>
+  `${origem}${CAMINHO_METADADOS_RECURSO}${caminho}`;
 
 /** RFC 9728 — o Claude usa SÓ o 1º authorization server; `resource` = URL exata do MCP. */
-export function metadadosRecursoProtegido(origem: string) {
+export function metadadosRecursoProtegido(origem: string, caminho: CaminhoConector = CAMINHO_MCP) {
   return {
-    resource: urlRecursoMcp(origem),
+    resource: urlRecursoMcp(origem, caminho),
     authorization_servers: [emissorOAuth()],
     scopes_supported: [...ESCOPOS_SUPORTADOS],
     bearer_methods_supported: ["header"],
-    resource_name: "BAUSA Engine",
+    resource_name: caminho === CAMINHO_MCP_ENVIO ? "Easy Control — envio" : "BAUSA Engine",
   };
 }
 
@@ -91,12 +95,17 @@ function respostaIndisponivel(): Response {
   });
 }
 
-export function respostaNaoAutorizado(origem: string, motivo: string, status: 401 | 403 = 401): Response {
+export function respostaNaoAutorizado(
+  origem: string,
+  motivo: string,
+  status: 401 | 403 = 401,
+  caminho: CaminhoConector = CAMINHO_MCP,
+): Response {
   const headers = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store" });
   // 401 = sem token / token inválido → o Claude refaz o OAuth. 403 = autenticado
   // mas sem permissão (papel) → refazer o login não adianta.
   if (status === 401) {
-    headers.set("WWW-Authenticate", `Bearer resource_metadata="${urlMetadadosRecurso(origem)}"`);
+    headers.set("WWW-Authenticate", `Bearer resource_metadata="${urlMetadadosRecurso(origem, caminho)}"`);
   }
   return new Response(JSON.stringify({ error: status === 401 ? "invalid_token" : "insufficient_scope", error_description: motivo }), {
     status,
@@ -108,12 +117,20 @@ const audienciaInclui = (aud: unknown, esperado: string): boolean =>
   aud === esperado || (Array.isArray(aud) && aud.includes(esperado));
 
 /** Valida o Bearer do Claude e monta o client Supabase que age COMO o usuário. */
-export async function autenticarMcp(req: Request, origem: string): Promise<ResultadoAuthMcp> {
+export async function autenticarMcp(
+  req: Request,
+  origem: string,
+  caminho: CaminhoConector = CAMINHO_MCP,
+): Promise<ResultadoAuthMcp> {
+  const negar = (motivo: string, status: 401 | 403 = 401): ResultadoAuthMcp => ({
+    ok: false,
+    resposta: respostaNaoAutorizado(origem, motivo, status, caminho),
+  });
   const token = extrairBearer(req.headers.get("authorization"));
-  if (!token) return { ok: false, resposta: respostaNaoAutorizado(origem, "Token ausente.") };
+  if (!token) return negar("Token ausente.");
   const cabecalho = cabecalhoJwt(token);
   if (cabecalho?.alg !== ALG_ESPERADO || typeof cabecalho.kid !== "string" || cabecalho.kid.length === 0) {
-    return { ok: false, resposta: respostaNaoAutorizado(origem, "Token inválido.") };
+    return negar("Token inválido.");
   }
 
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -131,11 +148,11 @@ export async function autenticarMcp(req: Request, origem: string): Promise<Resul
   try {
     const { data, error } = await supabase.auth.getClaims(token);
     if (error && ehFalhaTransitoria(error)) return { ok: false, resposta: respostaIndisponivel() };
-    if (error || !data?.claims) return { ok: false, resposta: respostaNaoAutorizado(origem, "Token inválido ou expirado.") };
+    if (error || !data?.claims) return negar("Token inválido ou expirado.");
     claims = data.claims;
   } catch (e) {
     if (ehFalhaTransitoria(e)) return { ok: false, resposta: respostaIndisponivel() };
-    return { ok: false, resposta: respostaNaoAutorizado(origem, "Token inválido ou expirado.") };
+    return negar("Token inválido ou expirado.");
   }
 
   const clientId = (claims as Record<string, unknown>).client_id;
@@ -149,7 +166,7 @@ export async function autenticarMcp(req: Request, origem: string): Promise<Resul
     // sessão do navegador não vira credencial do conector.
     typeof clientId === "string" &&
     clientId.length > 0;
-  if (!valido) return { ok: false, resposta: respostaNaoAutorizado(origem, "Token não emitido para o conector.") };
+  if (!valido) return negar("Token não emitido para o conector.");
 
   const perfil = await supabase.from("user_profiles").select("papel, ativo").eq("id", claims.sub).maybeSingle();
   if (perfil.error) {
@@ -159,7 +176,7 @@ export async function autenticarMcp(req: Request, origem: string): Promise<Resul
   const papel = perfil.data?.papel;
   if (!perfil.data || perfil.data.ativo === false || typeof papel !== "string" || !PAPEIS_PERMITIDOS.has(papel)) {
     console.warn({ level: "warn", action: "mcp_auth_negado", usuarioId: claims.sub, clientId, papel: papel ?? null });
-    return { ok: false, resposta: respostaNaoAutorizado(origem, "Conector restrito a CEO/CTO ativos.", 403) };
+    return negar("Conector restrito a CEO/CTO ativos.", 403);
   }
 
   return { ok: true, contexto: { supabase, usuarioId: claims.sub, clientId } };

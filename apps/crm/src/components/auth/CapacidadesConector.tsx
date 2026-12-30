@@ -1,13 +1,15 @@
-import { Ban, ChevronDown, Eye, Lock, MousePointerClick, PenLine } from "lucide-react";
+import { Ban, ChevronDown, Eye, Lock, MousePointerClick, PenLine, Send } from "lucide-react";
 
 import {
   ACOES_COM_CLIQUE,
   type Capacidade,
   CONSULTAS,
+  ENVIO_DIRETO,
   NUNCA_FAZ,
   PREPAROS,
   TOTAL_CONSULTAS,
   TRAVAS,
+  TRAVAS_ENVIO,
 } from "@/lib/mcp/capacidades";
 
 type Icone = typeof Eye;
@@ -113,7 +115,7 @@ export function CapacidadesConector({ comAcoes }: { comAcoes: boolean }) {
             >
               <ListaCapacidades itens={ACOES_COM_CLIQUE} />
             </Secao>
-            <Secao icone={Lock} titulo="Travas de segurança" resumo="Valem para toda ação feita pelo Claude.">
+            <Secao icone={Lock} titulo="Travas de segurança" resumo="Valem para as ações do conector principal.">
               <ListaSimples itens={TRAVAS} />
             </Secao>
           </>
@@ -124,9 +126,22 @@ export function CapacidadesConector({ comAcoes }: { comAcoes: boolean }) {
           </p>
         )}
 
-        <Secao icone={Ban} titulo="O que ele nunca faz" resumo="Limites fixos do conector.">
+        <Secao icone={Ban} titulo="O que ele nunca faz" resumo="Limites fixos do conector principal.">
           <ListaSimples itens={NUNCA_FAZ} />
         </Secao>
+
+        {comAcoes && (
+          <Secao
+            icone={Send}
+            titulo="Conector de envio (/easy-whatsapp e /easy-email)"
+            resumo="É outro endereço (/api/mcp-envio). Só vale se você adicionou esse endereço no Claude."
+          >
+            <ListaCapacidades itens={ENVIO_DIRETO} />
+            <div className="mt-3">
+              <ListaSimples itens={TRAVAS_ENVIO} />
+            </div>
+          </Secao>
+        )}
       </div>
     </div>
   );
