@@ -162,8 +162,8 @@ test("paridade: os checks novos existem TAMBÉM na tela /observabilidade", () =>
 //  · qualificacao_travada / fila_whatsapp_presa / runs_erro → aba Monitor de filas
 //    (fetchMonitorData em automacoes-queries.ts), não runChecksGeral;
 //  · automacoes_saude → aba própria (observabilidade-automacoes.ts);
-//  · zapi_conexao → registrado como variável (`zapiPromise`) porque o resultado
-//    alimenta envios_sem_espelho.
+//  · zapi_conexao → registrado sem `seguro` (chave `zapi: checkZapiConexao()`)
+//    porque o resultado traz `online`, que alimenta envios_sem_espelho.
 const CHAVES_TELA_GERAL = [
   "envios_sem_espelho",
   "instagram_token",

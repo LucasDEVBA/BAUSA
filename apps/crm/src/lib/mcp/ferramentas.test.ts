@@ -20,6 +20,7 @@ vi.mock("@/lib/actions/mensagem-direta", () => ({ enviarMensagemDireta: vi.fn() 
 vi.mock("@/lib/actions/automacoes", () => ({ criarTarefa: vi.fn() }));
 
 import { criarTarefa } from "@/lib/actions/automacoes";
+import { runChecksGeral } from "@/lib/observabilidade-checks";
 import { moverDeal } from "@/lib/actions/deals";
 import { aprovarLead, reprovarLead } from "@/lib/actions/leads";
 
@@ -34,11 +35,15 @@ const ORIGEM = "https://engine.teste";
 const LEITURAS = [
   "agenda_reunioes",
   "buscar_leads",
+  "caixa_email",
+  "caixa_whatsapp",
   "cobranca_parcelas",
   "compor_mensagem",
+  "conversa_email",
   "conversa_whatsapp",
   "dossie_lead",
   "fila_aprovacao",
+  "fluxos_resumo",
   "funil_periodo",
   "listar_deals",
   "marketing_cac",
@@ -53,16 +58,22 @@ const LEITURAS = [
 
 /** Query builder falso: qualquer encadeamento devolve o mesmo builder; `await` resolve a resposta da tabela. */
 function supabaseFalso(respostas: Record<string, Resposta>) {
+  // Cada filtro aplicado fica registrado: dá para provar que a consulta
+  // filtrou de verdade (ex.: o chatbot de boas-vindas), não só que ela rodou.
+  const filtros: unknown[][] = [];
   const from = vi.fn((tabela: string) => {
     const resposta = respostas[tabela] ?? { data: [], error: null, count: 0 };
     const builder: Record<string, unknown> = {};
-    for (const metodo of ["select", "eq", "in", "is", "gte", "lte", "lt", "not", "or", "order", "limit", "range", "maybeSingle"]) {
-      builder[metodo] = () => builder;
+    for (const metodo of ["select", "eq", "neq", "in", "is", "gte", "lte", "lt", "not", "or", "order", "limit", "range", "maybeSingle"]) {
+      builder[metodo] = (...args: unknown[]) => {
+        filtros.push([tabela, metodo, ...args]);
+        return builder;
+      };
     }
     builder.then = (ok: (r: Resposta) => unknown, erro: (e: unknown) => unknown) => Promise.resolve(resposta).then(ok, erro);
     return builder;
   });
-  return { from };
+  return { from, filtros };
 }
 
 async function conectar(respostas: Record<string, Resposta>) {
@@ -246,6 +257,247 @@ describe("conector MCP do Engine", () => {
       ["equipe", "Resposta"],
     ]);
     expect(supabase.from).toHaveBeenCalledWith("whatsapp_mensagens");
+  });
+
+  describe("caixas e fluxos (só visualização)", () => {
+    const LEAD = "7f3a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
+    const FLUXO = "2c3d4e5f-6071-4b8c-9d0e-1f2a3b4c5d6e";
+    const dadosDe = (r: unknown) => JSON.parse(textoDe(r)) as Record<string, unknown>;
+    const horasAtras = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
+    it("should list the families waiting for an answer with the lead id and a masked number", async () => {
+      const { client } = await conectar({
+        whatsapp_mensagens: {
+          data: [
+            { from_me: false, phone: "5571999998888", momment: horasAtras(2), created_at: horasAtras(2) },
+            { from_me: true, phone: "5571999998888", momment: horasAtras(30), created_at: horasAtras(30) },
+          ],
+          error: null,
+        },
+        form_submissions: {
+          data: [
+            {
+              id: LEAD,
+              athlete_name: "Pedro",
+              guardian_name: "Mariana",
+              athlete_whatsapp: null,
+              guardian_whatsapp: "71999998888",
+              qualification_classification: "QUENTE",
+              meeting_scheduled: false,
+            },
+          ],
+          error: null,
+        },
+      });
+      const r = await client.callTool({ name: "caixa_whatsapp", arguments: {} });
+      expect(r.isError).toBeFalsy();
+      const dados = dadosDe(r) as { totais: Record<string, number>; aguardando_voce: Record<string, unknown>[] };
+      expect(dados.totais.aguardando_voce).toBe(1);
+      expect(dados.aguardando_voce[0]).toMatchObject({ lead_id: LEAD, classe_ia: "QUENTE", telefone: "…8888" });
+      expect(textoDe(r)).not.toContain("5571999998888");
+    });
+
+    it("should count every conversation in the totals even when the list is cut", async () => {
+      const mensagens = Array.from({ length: 150 }, (_, i) => ({
+        from_me: true,
+        phone: `55719${String(i).padStart(8, "0")}`,
+        momment: horasAtras(5),
+        created_at: horasAtras(5),
+      }));
+      const { client } = await conectar({
+        whatsapp_mensagens: { data: mensagens, error: null },
+        form_submissions: { data: [], error: null },
+      });
+      const r = await client.callTool({ name: "caixa_whatsapp", arguments: {} });
+      const dados = dadosDe(r) as { totais: Record<string, number>; aguardando_familia: unknown[] };
+      expect(dados.totais.aguardando_familia).toBe(150);
+      expect(dados.aguardando_familia).toHaveLength(20);
+    });
+
+    it("should report an error when the leads cannot be read instead of nameless conversations", async () => {
+      const { client } = await conectar({
+        whatsapp_mensagens: { data: [{ from_me: false, phone: "5571999998888", momment: horasAtras(2), created_at: horasAtras(2) }], error: null },
+        form_submissions: { data: null, error: { message: "timeout" } },
+      });
+      const r = await client.callTool({ name: "caixa_whatsapp", arguments: {} });
+      expect(r.isError).toBe(true);
+      expect(textoDe(r)).toContain("cadastros dos leads");
+    });
+
+    it("should report an error instead of an empty WhatsApp inbox when the messages cannot be read", async () => {
+      const { client } = await conectar({ whatsapp_mensagens: { data: null, error: { message: "timeout" } } });
+      const r = await client.callTool({ name: "caixa_whatsapp", arguments: {} });
+      expect(r.isError).toBe(true);
+      expect(textoDe(r)).toContain("Erro ao ler as conversas");
+    });
+
+    it("should list received e-mails with the linked lead and the outside address masked", async () => {
+      const { client } = await conectar({
+        emails_mensagens: {
+          data: [
+            {
+              id: "e1",
+              direcao: "recebido",
+              de_email: "familia@exemplo.com",
+              para_email: "contato@bolsaatletausa.com",
+              assunto: "Dúvida sobre a reunião",
+              snippet: "Olá, podemos remarcar?",
+              form_submission_id: LEAD,
+              gmail_thread_id: "thr_1",
+              mensagem_em: horasAtras(1),
+              caixa_email: "contato@bolsaatletausa.com",
+              entregue_at: null,
+              aberto_at: null,
+              bounce_at: null,
+              falha_motivo: null,
+            },
+          ],
+          error: null,
+          count: 1,
+        },
+        form_submissions: { data: [{ id: LEAD, athlete_name: "Pedro", guardian_name: "Mariana" }], error: null },
+      });
+      const r = await client.callTool({ name: "caixa_email", arguments: {} });
+      const dados = dadosDe(r) as { total: number; emails: Record<string, unknown>[] };
+      expect(dados.total).toBe(1);
+      expect(dados.emails[0]).toMatchObject({ thread_id: "thr_1", lead_id: LEAD, atleta: "Pedro", caixa: "contato@bolsaatletausa.com", situacao: null });
+      expect(textoDe(r)).not.toContain("familia@exemplo.com");
+    });
+
+    it("should require exactly one of lead_id or thread_id to read an e-mail conversation", async () => {
+      const { client } = await conectar({});
+      for (const args of [{}, { lead_id: LEAD, thread_id: "thr_1" }]) {
+        const r = await client.callTool({ name: "conversa_email", arguments: args });
+        expect(r.isError, JSON.stringify(args)).toBe(true);
+      }
+    });
+
+    it("should read an e-mail conversation oldest first with the reply destination masked", async () => {
+      const email = (id: string, direcao: string, horas: number) => ({
+        id,
+        direcao,
+        de_email: direcao === "recebido" ? "familia@exemplo.com" : "contato@bolsaatletausa.com",
+        para_email: direcao === "recebido" ? "contato@bolsaatletausa.com" : "familia@exemplo.com",
+        assunto: "Reunião",
+        snippet: null,
+        corpo_text: `texto ${id}\n\nEm qua., Mariana <familia@exemplo.com> escreveu para contato@bolsaatletausa.com`,
+        form_submission_id: LEAD,
+        gmail_thread_id: "thr_1",
+        mensagem_em: horasAtras(horas),
+        caixa_email: "contato@bolsaatletausa.com",
+        entregue_at: null,
+        aberto_at: direcao === "enviado" ? horasAtras(horas) : null,
+        bounce_at: null,
+        falha_motivo: null,
+      });
+      const { client } = await conectar({
+        emails_mensagens: { data: [email("e2", "enviado", 1), email("e1", "recebido", 5)], error: null },
+        form_submissions: { data: { athlete_name: "Pedro", guardian_name: "Mariana", guardian_email: "familia@exemplo.com", email: null }, error: null },
+      });
+      const r = await client.callTool({ name: "conversa_email", arguments: { thread_id: "thr_1" } });
+      const dados = dadosDe(r) as { lead_id: string; email_destino: string; emails: { texto: string; situacao: string | null }[] };
+      expect(dados.emails.map((e) => e.texto.split("\n")[0])).toEqual(["texto e1", "texto e2"]);
+      expect(dados.emails[0].texto).toContain("<f***@exemplo.com> escreveu para contato@bolsaatletausa.com");
+      expect(dados.emails[1].situacao).toBe("aberto");
+      expect(dados.lead_id).toBe(LEAD);
+      expect(dados.email_destino).toBe("f***@exemplo.com");
+      expect(textoDe(r)).not.toContain("familia@exemplo.com");
+    });
+
+    it("should show the flows and the send scope without exposing the test list numbers", async () => {
+      const { client } = await conectar({
+        fluxos: {
+          data: [
+            {
+              id: FLUXO,
+              nome: "Boas-vindas do Instagram",
+              descricao: null,
+              canal: "whatsapp",
+              gatilho: "mensagem_palavra_chave",
+              gatilho_config: {},
+              bloco_inicial_id: null,
+              ativo: true,
+              limite_hora: 30,
+              reentrada_horas: 24,
+              created_at: horasAtras(100),
+            },
+          ],
+          error: null,
+        },
+        configuracoes_sistema: { data: { valor: { modo: "lista", telefones: ["5571999998888"], grupos: [] } }, error: null },
+      });
+      const r = await client.callTool({ name: "fluxos_resumo", arguments: {} });
+      expect(r.isError).toBeFalsy();
+      const dados = dadosDe(r) as { escopo: Record<string, unknown>; fluxos: Record<string, unknown>[] };
+      expect(dados.escopo).toMatchObject({ modo: "lista", contatos_na_lista: 1, grupos_na_lista: 0 });
+      expect(dados.fluxos[0]).toMatchObject({ id: FLUXO, ligado: true, canal: "WhatsApp" });
+      expect(textoDe(r)).not.toContain("5571999998888");
+    });
+
+    it("should refuse the funnel of a flow that the flows list does not show (e.g. the welcome chatbot)", async () => {
+      const { client, supabase } = await conectar({ fluxos: { data: null, error: null } });
+      const r = await client.callTool({ name: "fluxos_resumo", arguments: { fluxo_id: FLUXO } });
+      expect(r.isError).toBe(true);
+      expect(textoDe(r)).toContain("Fluxo não encontrado");
+      expect(supabase.filtros).toContainEqual(["fluxos", "neq", "gatilho", "boas_vindas"]);
+      expect(supabase.from).not.toHaveBeenCalledWith("fluxo_eventos");
+    });
+
+    it("should report an error instead of zero captures when the flow events cannot be read", async () => {
+      const { client, supabase } = await conectar({
+        fluxos: {
+          data: [
+            {
+              id: FLUXO,
+              nome: "Palavra-chave",
+              descricao: null,
+              canal: "whatsapp",
+              gatilho: "mensagem_palavra_chave",
+              gatilho_config: {},
+              bloco_inicial_id: null,
+              ativo: true,
+              limite_hora: 30,
+              reentrada_horas: 24,
+              created_at: horasAtras(100),
+            },
+          ],
+          error: null,
+        },
+        fluxo_eventos: { data: null, error: { message: "timeout" } },
+      });
+      const r = await client.callTool({ name: "fluxos_resumo", arguments: {} });
+      expect(r.isError).toBe(true);
+      expect(textoDe(r)).toContain("fluxo_eventos");
+      expect(supabase.filtros).toContainEqual(["fluxos", "neq", "gatilho", "boas_vindas"]);
+    });
+
+    it("should read the send scope the way the engine does (JSON string) and expose only counts", async () => {
+      const { client } = await conectar({
+        fluxos: { data: [], error: null },
+        configuracoes_sistema: { data: { valor: JSON.stringify({ modo: "global", telefones: ["5571999998888"] }) }, error: null },
+      });
+      const r = await client.callTool({ name: "fluxos_resumo", arguments: {} });
+      const dados = dadosDe(r) as { escopo: Record<string, unknown> };
+      expect(dados.escopo).toMatchObject({ modo: "global", contatos_na_lista: 1, grupos_na_lista: 0 });
+      expect(textoDe(r)).not.toContain("5571999998888");
+    });
+
+    it("should keep the automation and chatbot checks out of the system health", async () => {
+      const check = (id: string, titulo: string, detalhes: string[] = []) => ({ id, titulo, status: "critico" as const, resumo: titulo, detalhes });
+      vi.mocked(runChecksGeral).mockResolvedValue({
+        verificadoEm: horasAtras(0),
+        conexoes: [check("supabase", "Supabase"), check("scheduler_jobs", "Jobs do Cloud Scheduler", ["automation-engine-job falhando", "billing-reminders-job falhando"])],
+        fluxos: [check("runs_presos", "Engine de automações (runs presos)"), check("chatbot_erro", "Chatbot autônomo (erros)"), check("entrada_zero", "Entrada de leads")],
+        funil24h: { leads: 1, qualificados: 1, whatsappMarcado: 0, espelhadas: 0, reunioes: 0 },
+      });
+      const { client } = await conectar({});
+      const r = await client.callTool({ name: "saude_sistema", arguments: {} });
+      expect(r.isError).toBeFalsy();
+      const texto = textoDe(r);
+      expect(texto).not.toMatch(/automa|chatbot/i);
+      expect(texto).toContain("billing-reminders-job falhando");
+      expect((dadosDe(r) as { criticos: number }).criticos).toBe(3);
+    });
   });
   describe("preparar ação pelo chat (quadro de confirmação)", () => {
     const LEAD = "7f3a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b";

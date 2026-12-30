@@ -1,3 +1,4 @@
+import { buscarTodasAsPaginas } from "@/lib/supabase-paginacao";
 import type { createServerSupabaseClient } from "@/lib/supabase-server";
 import {
   BLOCO_CATALOG,
@@ -81,7 +82,14 @@ async function idsGeridosFora(supabase: SupabaseServer): Promise<string[]> {
   return ((data ?? []) as Array<{ id?: unknown }>).map((r) => String(r.id ?? "")).filter(Boolean);
 }
 
-export async function fetchFluxos(supabase: SupabaseServer): Promise<FluxoResumo[]> {
+/**
+ * `estrito` (conector do Claude): falha de um enriquecimento LANÇA em vez de
+ * virar zero — "0 capturas" por timeout não pode chegar como número real.
+ */
+export async function fetchFluxos(
+  supabase: SupabaseServer,
+  opcoes: { estrito?: boolean } = {},
+): Promise<FluxoResumo[]> {
   const { data, error } = await supabase
     .from("fluxos")
     .select("id, nome, descricao, canal, gatilho, gatilho_config, bloco_inicial_id, ativo, limite_hora, reentrada_horas, created_at")
@@ -96,12 +104,32 @@ export async function fetchFluxos(supabase: SupabaseServer): Promise<FluxoResumo
   const ids = fluxos.map((f) => f.id);
   const desde = new Date(Date.now() - 30 * 86_400_000).toISOString();
 
-  // Enriquecimentos: cada um degrada para zero sem derrubar a lista.
+  // Enriquecimentos: na tela cada um degrada para zero sem derrubar a lista.
+  // Paginados: acima de 1000 linhas (max_rows) o PostgREST corta calado.
   const [execRes, evRes, blocosRes] = await Promise.all([
-    supabase.from("fluxo_execucoes").select("fluxo_id").in("fluxo_id", ids).gte("iniciada_em", desde),
-    supabase.from("fluxo_eventos").select("fluxo_id, tipo").in("fluxo_id", ids).gte("created_at", desde),
-    supabase.from("fluxo_blocos").select("fluxo_id").in("fluxo_id", ids),
+    buscarTodasAsPaginas((de, ate) =>
+      supabase.from("fluxo_execucoes").select("fluxo_id").in("fluxo_id", ids).gte("iniciada_em", desde).order("id").range(de, ate),
+    ),
+    buscarTodasAsPaginas((de, ate) =>
+      supabase
+        .from("fluxo_eventos")
+        .select("fluxo_id, tipo")
+        .in("fluxo_id", ids)
+        .in("tipo", ["campo_capturado", "lead_criado"])
+        .gte("created_at", desde)
+        .order("id")
+        .range(de, ate),
+    ),
+    buscarTodasAsPaginas((de, ate) =>
+      supabase.from("fluxo_blocos").select("fluxo_id").in("fluxo_id", ids).order("id").range(de, ate),
+    ),
   ]);
+  if (opcoes.estrito) {
+    const leituras = { fluxo_execucoes: execRes, fluxo_eventos: evRes, fluxo_blocos: blocosRes };
+    for (const [tabela, r] of Object.entries(leituras)) {
+      if (r.error || r.truncado) throw new FluxosError(`${tabela}: leitura incompleta`);
+    }
+  }
 
   const conta = <T extends { fluxo_id?: unknown }>(rows: T[] | null, filtro?: (r: T) => boolean): Map<string, number> => {
     const m = new Map<string, number>();
@@ -200,13 +228,19 @@ export async function fetchFluxoMetricas(
 ): Promise<FluxoMetricas> {
   const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
 
+  // Paginados: acima de 1000 linhas (max_rows) o funil saía de um subconjunto.
   const [execRes, evRes, blocos] = await Promise.all([
-    supabase.from("fluxo_execucoes").select("status").eq("fluxo_id", fluxoId).gte("iniciada_em", desde),
-    supabase.from("fluxo_eventos").select("tipo, bloco_id").eq("fluxo_id", fluxoId).gte("created_at", desde),
+    buscarTodasAsPaginas((de, ate) =>
+      supabase.from("fluxo_execucoes").select("status").eq("fluxo_id", fluxoId).gte("iniciada_em", desde).order("id").range(de, ate),
+    ),
+    buscarTodasAsPaginas((de, ate) =>
+      supabase.from("fluxo_eventos").select("tipo, bloco_id").eq("fluxo_id", fluxoId).gte("created_at", desde).order("id").range(de, ate),
+    ),
     fetchBlocos(supabase, fluxoId),
   ]);
   if (execRes.error) throw new FluxosError(`fluxo_execucoes: ${execRes.error.message}`);
   if (evRes.error) throw new FluxosError(`fluxo_eventos: ${evRes.error.message}`);
+  if (execRes.truncado || evRes.truncado) throw new FluxosError("fluxo: volume acima do teto de leitura");
 
   const execs = (execRes.data ?? []) as Array<{ status?: unknown }>;
   const eventos = (evRes.data ?? []) as Array<{ tipo?: unknown; bloco_id?: unknown }>;

@@ -96,6 +96,10 @@ const TITULOS: Record<string, string> = {
   cobranca_parcelas: "Cobrança",
   marketing_cac: "Marketing e CAC",
   saude_sistema: "Saúde do sistema",
+  caixa_whatsapp: "Caixa do WhatsApp",
+  caixa_email: "Caixa de e-mail",
+  conversa_email: "Conversa de e-mail",
+  fluxos_resumo: "Fluxos",
   compor_mensagem: "Mensagem para a família",
   preparar_decisao_lead: "Confirmar decisão da fila",
   preparar_mudanca_etapa: "Confirmar mudança de etapa",
@@ -125,6 +129,11 @@ const ROTULOS: Record<string, string> = {
   contact: "contato",
   reaction: "reação",
   other: "mensagem",
+  recebido: "Recebido",
+  enviado: "Enviado",
+  entregue: "Entregue",
+  aberto: "Aberto",
+  nao_entregue: "Não entregue",
 };
 const rotulo = (v: unknown): string | null => (typeof v === "string" && v ? (ROTULOS[v] ?? v) : null);
 
@@ -830,6 +839,146 @@ function telaSaude(d: Dados): HTMLElement {
   );
 }
 
+// ─── Caixas (WhatsApp, e-mail) e Fluxos — só visualização ──────────────
+
+const ESTADOS_WHATSAPP: { chave: string; titulo: string; vazio: string }[] = [
+  { chave: "aguardando_voce", titulo: "Esperando você", vazio: "Nenhuma família esperando resposta." },
+  { chave: "primeiro_contato_sem_resposta", titulo: "1º contato sem resposta", vazio: "Nenhum primeiro contato sem resposta." },
+  { chave: "link_respondido_sem_agendar", titulo: "Respondeu ao link, não agendou", vazio: "Ninguém nessa situação." },
+  { chave: "aguardando_familia", titulo: "Esperando a família", vazio: "Nenhuma conversa esperando a família." },
+];
+
+const porcento = (v: unknown): string | null => (num(v) === null ? null : `${String(v).replace(".", ",")}%`);
+
+const PERIODOS_TEXTO: Record<string, string> = { "7d": "Últimos 7 dias", "30d": "Últimos 30 dias", "90d": "Últimos 90 dias", tudo: "Todo o histórico" };
+
+function itemWhatsapp(c: Dados): HTMLElement {
+  const nome = typeof c.nome === "string" && c.nome ? c.nome : `Número ${texto(c.telefone)}`;
+  const dias = num(c.dias_no_estado) ?? 0;
+  const filhos: Filho[] = [
+    h("div", { class: "item-topo" }, h("span", { class: "item-titulo" }, nome), chipClasse(c.classe_ia), chip(dias === 0 ? "hoje" : `há ${dias} dia(s)`, dias >= 2 ? "chip-alerta" : "")),
+    h("div", { class: "item-meta" }, `Última mensagem ${dataHora(c.ultima_mensagem_em)} · ${texto(c.telefone)}`),
+  ];
+  return typeof c.lead_id === "string"
+    ? itemClicavel(`Abrir conversa com ${nome}`, () => void abrir("conversa_whatsapp", { lead_id: c.lead_id }), ...filhos)
+    : h("li", { class: "item" }, ...filhos);
+}
+
+function telaCaixaWhatsapp(d: Dados): HTMLElement {
+  const totais = obj(d.totais);
+  let atual = Math.max(0, ESTADOS_WHATSAPP.findIndex((e) => (num(totais[e.chave]) ?? 0) > 0));
+  const abas = h("div", { class: "abas", role: "tablist", "aria-label": "Situação das conversas" });
+  const corpo = h("div", { role: "tabpanel" });
+  const pintar = () => {
+    abas.replaceChildren(...ESTADOS_WHATSAPP.map((e, i) =>
+      h("button", { type: "button", role: "tab", "aria-selected": i === atual ? "true" : "false", class: `aba ${i === atual ? "ativo" : ""}`, onclick: () => { atual = i; pintar(); } },
+        `${e.titulo} · ${texto(totais[e.chave])}`)));
+    const estado = ESTADOS_WHATSAPP[atual];
+    const itens = lista<Dados>(d[estado.chave]);
+    const total = num(totais[estado.chave]) ?? 0;
+    const conteudo: Node[] = [itens.length === 0 ? vazio(estado.vazio) : h("ul", { class: "lista" }, ...itens.map(itemWhatsapp))];
+    if (total > itens.length) conteudo.push(h("p", { class: "item-meta" }, `Mostrando ${itens.length} de ${total}.`));
+    corpo.replaceChildren(...conteudo);
+  };
+  pintar();
+  return h("div", { class: "form" },
+    h("p", { class: "subtitulo" }, PERIODOS_TEXTO[String(d.periodo)] ?? texto(d.periodo)),
+    abas, corpo,
+    d.observacao ? h("p", { class: "item-meta" }, texto(d.observacao)) : null,
+  );
+}
+
+function situacaoChip(situacao: unknown): HTMLElement | null {
+  return chip(rotulo(situacao), situacao === "nao_entregue" ? "chip-alerta" : situacao === "aberto" ? "chip-ok" : "");
+}
+
+function telaCaixaEmail(d: Dados): HTMLElement {
+  const emails = lista<Dados>(d.emails);
+  const direcao = d.direcao === "enviado" ? "enviado" : "recebido";
+  const caixa = typeof d.caixa === "string" && d.caixa !== "todas" ? { caixa: d.caixa } : {};
+  const abas = h("div", { class: "abas", role: "tablist", "aria-label": "Recebidos ou enviados" },
+    ...(["recebido", "enviado"] as const).map((dir) =>
+      h("button", { type: "button", role: "tab", "aria-selected": dir === direcao ? "true" : "false", class: `aba ${dir === direcao ? "ativo" : ""}`, onclick: () => { if (dir !== direcao) void abrir("caixa_email", { direcao: dir, ...caixa }); } },
+        dir === "recebido" ? "Recebidos" : "Enviados")));
+  const item = (e: Dados): HTMLElement => {
+    const quem = typeof e.atleta === "string" ? `${texto(e.responsavel)} (família de ${e.atleta})` : texto(e.contato);
+    const filhos: Filho[] = [
+      h("div", { class: "item-topo" }, h("span", { class: "item-titulo" }, texto(e.assunto)), situacaoChip(e.situacao)),
+      h("div", { class: "item-sub" }, `${direcao === "recebido" ? "De" : "Para"}: ${quem}`),
+      e.previa ? h("p", { class: "texto-longo clamp", style: "margin:0" }, texto(e.previa)) : null,
+      h("div", { class: "item-meta" }, `${dataHora(e.em)} · ${texto(e.caixa)}`),
+    ];
+    const args = typeof e.thread_id === "string" ? { thread_id: e.thread_id } : typeof e.lead_id === "string" ? { lead_id: e.lead_id } : null;
+    return args ? itemClicavel(`Abrir e-mail ${texto(e.assunto)}`, () => void abrir("conversa_email", args), ...filhos) : h("li", { class: "item" }, ...filhos);
+  };
+  return h("div", { class: "form" },
+    abas,
+    h("p", { class: "subtitulo" }, `${texto(d.total)} e-mail(s) · caixa: ${texto(d.caixa)}`),
+    emails.length === 0 ? vazio("Nenhum e-mail.") : h("ul", { class: "lista" }, ...emails.map(item)),
+  );
+}
+
+function telaConversaEmail(d: Dados): HTMLElement {
+  const emails = lista<Dados>(d.emails);
+  const leadId = typeof d.lead_id === "string" ? d.lead_id : null;
+  return h("div", { class: "form" },
+    d.atleta ? h("p", { class: "subtitulo" }, `${texto(d.responsavel)} · família de ${texto(d.atleta)}`) : null,
+    emails.length === 0 ? vazio("Nenhum e-mail encontrado.") :
+      h("ul", { class: "lista" }, ...emails.map((e) => h("li", { class: "item" },
+        h("div", { class: "item-topo" }, h("span", { class: "item-titulo" }, texto(e.assunto)), chip(rotulo(e.direcao), e.direcao === "recebido" ? "chip-info" : ""), situacaoChip(e.situacao)),
+        h("div", { class: "item-meta" }, `${e.direcao === "recebido" ? "De" : "Para"} ${texto(e.contato)} · ${dataHora(e.em)}`),
+        h("p", { class: "texto-longo", style: "margin:0" }, texto(e.texto))))),
+    leadId ? h("div", { class: "acoes" },
+      h("button", { type: "button", class: "primario", onclick: () => abrirCompositor({ id: leadId, athlete_name: d.atleta, guardian_name: d.responsavel, guardian_email: d.email_destino }, "email") }, "Responder por e-mail"),
+      h("button", { type: "button", onclick: () => void abrir("dossie_lead", { id: leadId }) }, "Ficha")) : null,
+  );
+}
+
+const ESCOPO_TEXTO: Record<string, string> = { desligado: "Desligado", lista: "Só a lista de teste", global: "Global" };
+
+function telaFluxos(d: Dados): HTMLElement {
+  if (d.fluxo) return telaFluxoDetalhe(d);
+  const escopo = obj(d.escopo);
+  const modo = String(escopo.modo ?? "desligado");
+  const fluxos = lista<Dados>(d.fluxos);
+  const naLista = modo === "lista" ? ` (${texto(escopo.contatos_na_lista)} contato(s) e ${texto(escopo.grupos_na_lista)} grupo(s) na lista)` : "";
+  return h("div", { class: "form" },
+    h("div", { class: `aviso aviso-${modo === "global" ? "ok" : modo === "lista" ? "atencao" : "info"}` },
+      h("strong", null, `Envio dos fluxos: ${ESCOPO_TEXTO[modo] ?? modo}. `), `${texto(escopo.explicacao)}${naLista}`),
+    fluxos.length === 0 ? vazio("Nenhum fluxo criado.") :
+      h("ul", { class: "lista" }, ...fluxos.map((f) => itemClicavel(`Ver funil de ${texto(f.nome)}`, () => void abrir("fluxos_resumo", { fluxo_id: f.id }),
+        h("div", { class: "item-topo" }, h("span", { class: "item-titulo" }, texto(f.nome)), chip(f.ligado ? "Ligado" : "Desligado", f.ligado ? "chip-ok" : "")),
+        h("div", { class: "item-sub" }, `${texto(f.canal)} · ${texto(f.gatilho)}`),
+        h("div", { class: "chips" },
+          chip(`${texto(f.entradas_30d)} entradas`), chip(`${texto(f.capturas_30d)} capturas`), chip(`${texto(f.leads_30d)} leads`),
+          chip(porcento(f.taxa_captura_pct) && `Captura ${porcento(f.taxa_captura_pct)}`, "chip-info"),
+          f.canal_envia === false ? chip("Canal ainda não envia", "chip-morno") : null)))),
+    h("p", { class: "item-meta" }, "Números dos últimos 30 dias. Só visualização: ligar, desligar ou editar um fluxo é no Engine."),
+    abrirNoEngine("/fluxos"),
+  );
+}
+
+function telaFluxoDetalhe(d: Dados): HTMLElement {
+  const f = obj(d.fluxo);
+  const blocos = lista<Dados>(d.funil_por_bloco);
+  const taxa = (v: unknown) => (porcento(v) ? `taxa ${porcento(v)}` : "sem base");
+  return h("div", { class: "form" },
+    h("p", { class: "subtitulo" }, `${texto(f.nome)} · ${texto(f.canal)} · ${f.ligado ? "Ligado" : "Desligado"} · últimos ${texto(d.periodo_dias)} dias`),
+    h("div", { class: "kpis" },
+      kpi("Entradas", texto(d.entradas)),
+      kpi("Capturas", texto(d.capturas), taxa(d.taxa_captura_pct)),
+      kpi("Leads criados", texto(d.leads_criados)),
+      kpi("Respostas", texto(d.respostas), taxa(d.taxa_resposta_pct)),
+      kpi("Concluídas", texto(d.concluidas), taxa(d.taxa_conclusao_pct)),
+      kpi("Abandonadas", texto(d.abandonadas))),
+    blocos.length
+      ? h("section", { class: "cartao" }, h("h2", null, "Funil por bloco (quantos chegaram)"), barras(blocos.map((b) => ({ rotulo: texto(b.bloco), valor: num(b.chegaram) ?? 0 }))))
+      : vazio("Este fluxo ainda não tem blocos."),
+    h("p", { class: "item-meta" }, "Só visualização: ligar, desligar ou editar é no Engine."),
+    typeof f.id === "string" ? abrirNoEngine(`/fluxos/${encodeURIComponent(f.id)}`) : null,
+  );
+}
+
 function telaCompositor(d: Dados, v: Visao): HTMLElement {
   const rascunho = obj(d.rascunho);
   let canal: "whatsapp" | "email" = d.canal === "email" ? "email" : "whatsapp";
@@ -1189,6 +1338,10 @@ const TELAS: Record<string, (d: Dados, v: Visao) => HTMLElement> = {
   cobranca_parcelas: telaCobranca,
   marketing_cac: telaCac,
   saude_sistema: telaSaude,
+  caixa_whatsapp: telaCaixaWhatsapp,
+  caixa_email: telaCaixaEmail,
+  conversa_email: telaConversaEmail,
+  fluxos_resumo: telaFluxos,
   compor_mensagem: telaCompositor,
   preparar_decisao_lead: telaPrepararDecisao,
   preparar_mudanca_etapa: telaPrepararEtapa,

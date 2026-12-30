@@ -71,13 +71,35 @@ export const CONSULTAS: readonly GrupoCapacidades[] = [
     ],
   },
   {
-    titulo: "Conversas, reuniões e tarefas",
+    titulo: "WhatsApp e e-mail",
     itens: [
+      {
+        titulo: "Caixa do WhatsApp",
+        detalhe:
+          "Quem está esperando resposta da equipe, primeiro contato nunca respondido, conversas esperando a família e quem respondeu ao link de agendamento sem agendar. Grupos ficam de fora.",
+        ferramentas: ["caixa_whatsapp"],
+      },
       {
         titulo: "Conversa de WhatsApp",
         detalhe: "As últimas mensagens trocadas com a família de um lead (registradas desde julho de 2026).",
         ferramentas: ["conversa_whatsapp"],
       },
+      {
+        titulo: "Caixa de e-mail",
+        detalhe:
+          "Os e-mails recebidos e enviados das caixas do Engine, com o lead vinculado, assunto, prévia e se o enviado foi entregue ou aberto. Endereços de fora aparecem mascarados.",
+        ferramentas: ["caixa_email"],
+      },
+      {
+        titulo: "Conversa de e-mail",
+        detalhe: "O texto dos e-mails de uma conversa ou de um lead, do mais antigo para o mais novo.",
+        ferramentas: ["conversa_email"],
+      },
+    ],
+  },
+  {
+    titulo: "Reuniões e tarefas",
+    itens: [
       {
         titulo: "Agenda de reuniões",
         detalhe: "Reuniões dos próximos e dos últimos dias, com etapa do deal, link e o resumo da transcrição.",
@@ -112,8 +134,14 @@ export const CONSULTAS: readonly GrupoCapacidades[] = [
       {
         titulo: "Saúde do sistema",
         detalhe:
-          "Os checks da Observabilidade: conexões (WhatsApp, banco, IA, agenda) e se as rotinas automáticas estão rodando.",
+          "Os checks da Observabilidade: conexões (WhatsApp, banco, IA, agenda) e rotinas como entrada de leads e cobrança — sem os de automações e do chatbot.",
         ferramentas: ["saude_sistema"],
+      },
+      {
+        titulo: "Fluxos (só visualizar)",
+        detalhe:
+          "Cada fluxo com canal, gatilho, se está ligado, entradas, capturas e leads, o funil por bloco e o escopo de envio. Não liga, não desliga e não edita.",
+        ferramentas: ["fluxos_resumo"],
       },
     ],
   },
@@ -198,6 +226,8 @@ export const TRAVAS: readonly string[] = [
 export const NUNCA_FAZ: readonly string[] = [
   "Não age sozinho: sem o seu clique, só consulta e prepara.",
   "Não apaga nada e não mexe em parcelas, usuários nem configurações.",
+  "Não vê nem mexe em automações e no chatbot de boas-vindas.",
+  "Não liga, não desliga e não edita fluxos, nem muda o escopo de envio: só mostra os números.",
   "Não envia mensagem em massa: cada envio é um lead, um texto revisado, um clique.",
   "O dossiê não traz endereço completo nem data de nascimento do atleta.",
 ];

@@ -1674,63 +1674,61 @@ async function checkCalendar(supabase: Supabase): Promise<CheckResult> {
   };
 }
 
+/**
+ * `Promise.all` que devolve um objeto com as MESMAS chaves, em paralelo.
+ *
+ * Existe porque a aba Geral desestruturava o `Promise.all` por posição: dois
+ * checks inseridos no meio da lista (#293, #340) deslocaram as variáveis e
+ * metade das rotinas apareceu como "Conexões" por meses, sem erro algum.
+ */
+async function resolverPorNome<T extends Record<string, Promise<unknown>>>(
+  promessas: T,
+): Promise<{ [K in keyof T]: Awaited<T[K]> }> {
+  const pares = await Promise.all(
+    Object.entries(promessas).map(async ([nome, promessa]) => [nome, await promessa] as const),
+  );
+  return Object.fromEntries(pares) as { [K in keyof T]: Awaited<T[K]> };
+}
+
 export async function runChecksGeral(): Promise<ObservabilidadeGeral> {
   const supabase = await createServerSupabaseClient();
   const d1 = horasAtrasISO(24);
 
-  const zapiPromise = checkZapiConexao();
-  // Fora do Promise.all abaixo de propósito: lá a desestruturação é por
-  // POSIÇÃO — inserir um item no meio desloca todas as variáveis seguintes.
-  const reuniaoSemDealPromise = seguro("reuniao_sem_deal", "Reuniões de lead fora do pipeline", () =>
-    checkReuniaoSemDeal(supabase),
-  );
-
-  const [
-    zapi,
-    supabaseCheck,
-    gemini,
-    calendar,
-    entradaZero,
-    chatbotErro,
-    remarketingPresa,
-    reguaCobranca,
-    experienciaNps,
-    metaFrescor,
-    transcricaoFaltante,
-    runsPresos,
-    calendarWatch,
-    sheetsSync,
-    weeklyReport,
-    billingTick,
-    ...cfsEDados
-  ] = await Promise.all([
-    zapiPromise,
-    seguro("supabase", "Supabase (banco de dados)", () => checkSupabaseConexao(supabase)),
-    seguro("gemini", "Gemini (IA)", () => checkGemini()),
-    seguro("instagram_token", "Token do Instagram (Fluxos)", () => checkInstagramToken()),
-    seguro("calendar", "Google Calendar (detecção de reuniões)", () => checkCalendar(supabase)),
+  // Por NOME, nunca por posição (ver resolverPorNome). A seção de cada check
+  // é decidida só no `return`, e o teste observabilidade-checks.test.ts trava
+  // seção e ordem por id.
+  const c = await resolverPorNome({
+    zapi: checkZapiConexao(),
+    supabaseCheck: seguro("supabase", "Supabase (banco de dados)", () => checkSupabaseConexao(supabase)),
+    gemini: seguro("gemini", "Gemini (IA)", () => checkGemini()),
+    instagramToken: seguro("instagram_token", "Token do Instagram (Fluxos)", () => checkInstagramToken()),
+    cfs: Promise.all(
+      CFS_PING.map((cf) => seguro(`cf_${cf.env.toLowerCase()}`, cf.nome, () => pingCf(cf.nome, cf.env))),
+    ),
+    calendar: seguro("calendar", "Google Calendar (detecção de reuniões)", () => checkCalendar(supabase)),
     // Paridade com o watchdog monitor-health v2 (mesma lógica, on-demand)
-    seguro("entrada_zero", "Entrada de leads (formulário)", () => checkEntradaZero(supabase)),
-    seguro("aprovacao_pendente_antiga", "Fila de aprovação de leads", () => checkAprovacaoPendenteAntiga(supabase)),
-    seguro("chatbot_erro", "Chatbot autônomo (erros)", () => checkChatbotErro(supabase)),
-    seguro("remarketing_presa", "Re-marketing (campanha presa)", () => checkRemarketingPresa(supabase)),
-    seguro("regua_cobranca", "Régua de cobrança", () => checkReguaCobranca(supabase)),
-    seguro("experiencia_nps", "NPS pós-venda", () => checkExperienciaNps(supabase)),
-    seguro("meta_frescor", "CAC Meta (frescor do sync)", () => checkMetaFrescor(supabase)),
-    seguro("meta_capi_frescor", "API de Conversões do Meta", () => checkMetaCapiFrescor(supabase)),
-    seguro("ads_cpl_alvo", "Ads: CPL real × alvo dos planos", () => checkAdsCplAlvo(supabase)),
-    seguro("transcricao_faltante", "Transcrições do Meet", () => checkTranscricaoFaltante(supabase)),
-    seguro("runs_presos", "Engine de automações (runs presos)", () => checkRunsPresos(supabase)),
-    seguro("calendar_watch_expirando", "Watch do Google Calendar", () => checkCalendarWatch(supabase)),
-    seguro("sheets_sync_pendente", "Sync Google Sheets", () => checkSheetsSync(supabase)),
-    seguro("weekly_report_atrasado", "Relatório semanal", () => checkWeeklyReport(supabase)),
-    seguro("billing_tick_atrasado", "Régua de cobrança (heartbeat)", () => checkBillingTick(supabase)),
-    seguro("scheduler_jobs", "Jobs do Cloud Scheduler", () => checkSchedulerJobs(supabase)),
-    ...CFS_PING.map((cf) => seguro(`cf_${cf.env.toLowerCase()}`, cf.nome, () => pingCf(cf.nome, cf.env))),
-  ]);
-
-  const cfs = cfsEDados as CheckResult[];
-  const reuniaoSemDeal = await reuniaoSemDealPromise;
+    entradaZero: seguro("entrada_zero", "Entrada de leads (formulário)", () => checkEntradaZero(supabase)),
+    aprovacaoPendente: seguro("aprovacao_pendente_antiga", "Fila de aprovação de leads", () =>
+      checkAprovacaoPendenteAntiga(supabase),
+    ),
+    chatbotErro: seguro("chatbot_erro", "Chatbot autônomo (erros)", () => checkChatbotErro(supabase)),
+    remarketingPresa: seguro("remarketing_presa", "Re-marketing (campanha presa)", () => checkRemarketingPresa(supabase)),
+    reguaCobranca: seguro("regua_cobranca", "Régua de cobrança", () => checkReguaCobranca(supabase)),
+    experienciaNps: seguro("experiencia_nps", "NPS pós-venda", () => checkExperienciaNps(supabase)),
+    metaFrescor: seguro("meta_frescor", "CAC Meta (frescor do sync)", () => checkMetaFrescor(supabase)),
+    metaCapiFrescor: seguro("meta_capi_frescor", "API de Conversões do Meta", () => checkMetaCapiFrescor(supabase)),
+    adsCplAlvo: seguro("ads_cpl_alvo", "Ads: CPL real × alvo dos planos", () => checkAdsCplAlvo(supabase)),
+    transcricaoFaltante: seguro("transcricao_faltante", "Transcrições do Meet", () => checkTranscricaoFaltante(supabase)),
+    runsPresos: seguro("runs_presos", "Engine de automações (runs presos)", () => checkRunsPresos(supabase)),
+    calendarWatch: seguro("calendar_watch_expirando", "Watch do Google Calendar", () => checkCalendarWatch(supabase)),
+    sheetsSync: seguro("sheets_sync_pendente", "Sync Google Sheets", () => checkSheetsSync(supabase)),
+    weeklyReport: seguro("weekly_report_atrasado", "Relatório semanal", () => checkWeeklyReport(supabase)),
+    billingTick: seguro("billing_tick_atrasado", "Régua de cobrança (heartbeat)", () => checkBillingTick(supabase)),
+    schedulerJobs: seguro("scheduler_jobs", "Jobs do Cloud Scheduler", () => checkSchedulerJobs(supabase)),
+    reuniaoSemDeal: seguro("reuniao_sem_deal", "Reuniões de lead fora do pipeline", () =>
+      checkReuniaoSemDeal(supabase),
+    ),
+  });
 
   const [leadsRes, qualifRes, waRes, espelhadasRes, reunioesRes] = await Promise.all([
     supabase.from("form_submissions").select("id", { count: "exact", head: true }).is("deleted_at", null).gte("submitted_at", d1),
@@ -1748,22 +1746,27 @@ export async function runChecksGeral(): Promise<ObservabilidadeGeral> {
 
   return {
     verificadoEm: new Date().toISOString(),
-    conexoes: [zapi.check, supabaseCheck, ...cfs, gemini],
+    // Conexões = integrações externas; fluxos = rotinas do negócio.
+    conexoes: [c.zapi.check, c.supabaseCheck, ...c.cfs, c.gemini, c.instagramToken],
     fluxos: [
-      entradaZero,
-      calendarWatch,
-      sheetsSync,
-      runsPresos,
-      chatbotErro,
-      remarketingPresa,
-      reguaCobranca,
-      billingTick,
-      experienciaNps,
-      metaFrescor,
-      transcricaoFaltante,
-      weeklyReport,
-      calendar,
-      reuniaoSemDeal,
+      c.entradaZero,
+      c.aprovacaoPendente,
+      c.calendarWatch,
+      c.sheetsSync,
+      c.runsPresos,
+      c.schedulerJobs,
+      c.chatbotErro,
+      c.remarketingPresa,
+      c.reguaCobranca,
+      c.billingTick,
+      c.experienciaNps,
+      c.metaFrescor,
+      c.metaCapiFrescor,
+      c.adsCplAlvo,
+      c.transcricaoFaltante,
+      c.weeklyReport,
+      c.calendar,
+      c.reuniaoSemDeal,
     ],
     funil24h: {
       leads: leadsRes.count ?? 0,
