@@ -25,6 +25,9 @@
 //   8. Tela: HTML autocontido, sem rede.
 //   9. Automações e chatbot FORA do conector (nem leitura); Fluxos só
 //      visualização — decisão do CEO 19/12/2026.
+//  10. O conector só age quando CHAMADO (/easy-… ou pelo nome): a regra abre
+//      as instruções e a descrição de cada ferramenta que o Claude vê —
+//      ligado, ele puxava o Easy Control em toda pergunta (30/12/2026).
 // O comportamento é EXECUTADO no Vitest (src/lib/mcp/*.test.ts).
 // ════════════════════════════════════════════════════════════════════════
 
@@ -387,4 +390,25 @@ test('9: automações e chatbot fora do conector; Fluxos só visualização', ()
   const cap = mcp('capacidades.ts');
   assert.match(cap, /"Não vê nem mexe em automações e no chatbot de boas-vindas\.",/);
   assert.match(cap, /"Não liga, não desliga e não edita fluxos, nem muda o escopo de envio: só mostra os números\.",/);
+});
+
+test('10: conector quieto — só age quando a pessoa chama o Easy Control', () => {
+  const regra = (mcp('comum.ts').match(/export const SO_QUANDO_CHAMADO =\n([\s\S]*?);\n/) ?? [])[1] ?? '';
+  assert.match(regra, /use SOMENTE se a pessoa digitou um comando \/easy-… ou pediu ao Easy Control \(ou Engine\) pelo nome/);
+  assert.match(regra, /Assunto parecido não basta/);
+  // Na descrição de CADA ferramenta: o Claude pode carregar uma só, sem as instruções.
+  for (const f of LEITURAS) {
+    for (const bloco of blocosFerramenta(mcp(f))) {
+      const nome = (bloco.match(/^\s*server,\s*"(\w+)"/) ?? [])[1];
+      assert.match(bloco, /\n\s+description:\s*\n\s+SO_QUANDO_CHAMADO \+\n/, `${nome}: sem a regra, entra em conversa que não é do Easy Control`);
+      // "Quando a pessoa pede para criar uma tarefa" vale para qualquer conversa.
+      assert.ok(!/Quando a pessoa ped\w+ para/.test(bloco), `${nome}: gatilho genérico (diga "pede ao Easy Control para")`);
+    }
+  }
+  const instrucoes = ferramentas.slice(ferramentas.indexOf('export const INSTRUCOES_SERVIDOR = ['));
+  const primeira = (instrucoes.match(/\n\s+"([^\n]*)",\n/) ?? [])[1] ?? '';
+  assert.match(primeira, /^Use este conector SOMENTE quando a pessoa chamar o Easy Control/, 'a regra tem de abrir as instruções');
+  assert.match(instrucoes, /Fora disso, aja como se ele não existisse: não chame ferramenta, não abra tela, não ofereça/);
+  assert.match(instrucoes, /mudou o assunto, volte à conversa normal/);
+  assert.match(mcp('capacidades.ts'), /"Não entra na conversa normal: /, 'o consentimento não diz que o conector fica quieto');
 });
