@@ -54,24 +54,36 @@ test('3: envio passa pelo núcleo das ações, com chave própria e limites', ()
   assert.match(envio, /REGRAS_ENVIO_DIRETO,\s*fn,/);
   assert.match(envio, /idempotencia: chaveEnvio\(ctx\.usuarioId, conteudo\),/, 'chave aleatória deixaria o retry enviar 2x');
   // Toda chamada às server actions de envio fica DENTRO do callback do núcleo.
-  for (const acao of ['enviarMensagemDireta(', 'enviarWhatsAppAvulso(', 'enviarEmail(']) {
+  for (const acao of ['enviarWhatsAppParaNumero(', 'enviarEmail(']) {
     const i = envio.indexOf(`await ${acao}`);
     assert.ok(i > 0, `${acao} sumiu`);
     assert.equal(envio.indexOf(`await ${acao}`, i + 1), -1, `${acao} chamada em mais de um lugar`);
     assert.match(envio.slice(0, i).split('\n').slice(-2)[0], /return enviar\(ctx, /, `${acao} fora do núcleo (sem limite/trilha)`);
+    assert.match(envio.slice(0, i), /traduzir\("(whatsapp|email)", destino, $/, `${acao} sem o aviso de envio em dúvida`);
   }
   assert.match(acoes, /export const REGRAS_ENVIO_DIRETO: RegrasExecucao = \{\s*toggle: "conector_claude_envio",/);
   assert.match(acoes, /const avulso = pedido\.alvoId === null;\s*\n\s*if \(avulso && [\s\S]{0,140}LIMITE_ENVIOS_AVULSOS_HORA\)/);
+  // Mesmo contato pelo nome, pelo número ou pelo quadro = mesmo envio: o hash é
+  // por endereço e o alvo_id não entra na comparação.
+  assert.match(envio, /const conteudo = conteudoPorEndereco\(canal, destino\.endereco, mensagem, assunto\);/);
+  assert.match(envio, /equivalentes: async \(\) => \(leadId \? \[conteudoPorLead\(/);
+  assert.match(acoes, /equivalentes: \(\) => equivalentesDoQuadro\(/);
+  assert.match(acoes, /const igual = envios\.find\(\(r\) => hashes\.has\(r\.payload_hash\)/);
+  // Chamadas em paralelo passam juntas pela 1ª conferência: a 2ª, com a linha
+  // gravada, vem antes de executar.
+  const nucleo = acoes.slice(acoes.indexOf('export async function executarRegistrada('));
+  const excedente = nucleo.indexOf('verificarLimites(admin, ctx, pedido, hashes, registro.data.id)');
+  assert.ok(excedente > nucleo.indexOf('.insert(') && excedente < nucleo.indexOf('await rodarAcao('), 'limite por hora furado por chamadas em paralelo');
   assert.match(crm('src', 'lib', 'actions', 'automacoes-builder.ts'), /conector_claude_envio: z\.boolean\(\)\.optional\(\),/);
   assert.match(crm('src', 'app', '(dashboard)', 'automacoes', 'client.tsx'), /chave: "conector_claude_envio",/, 'sem botão para desligar');
 });
 
 test('4: um destino por chamada; número ambíguo é recusado; só o CEO envia', () => {
   for (const nome of ['enviar_whatsapp', 'enviar_email']) assert.match(bloco(nome), /const erro = destinoUnico\(/, `${nome}: aceita dois destinos`);
-  assert.match(bloco('enviar_whatsapp'), /const numero = normalizarDestinoWhatsApp\(telefone \?\? ""\);\s*\n\s*if \(!numero\.ok\) return falha\(numero\.erro\);/);
+  assert.match(bloco('enviar_whatsapp'), /destinoInformado\(telefone \?\? "", nome\);\s*\n\s*if \("erro" in destino\) return falha\(destino\.erro\);/);
   assert.ok(!/z\.array\(/.test(envio), 'lista de destinos = disparo em massa');
   const direta = crm('src', 'lib', 'actions', 'mensagem-direta.ts');
-  const avulso = direta.slice(direta.indexOf('export async function enviarWhatsAppAvulso('));
+  const avulso = direta.slice(direta.indexOf('export async function enviarWhatsAppParaNumero('));
   assert.match(avulso, /^[^{]*\{ success[^{]*\{\s*\n\s*if \(\(await getUserPapel\(\)\) !== "ceo"\)/, '"use server" = endpoint público: papel conferido antes de tudo');
 });
 

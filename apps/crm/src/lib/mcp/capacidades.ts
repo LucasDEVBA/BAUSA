@@ -256,7 +256,7 @@ export const ENVIO_DIRETO: readonly Capacidade[] = [
 export const TRAVAS_ENVIO: readonly string[] = [
   "Aqui não há quadro para clicar: a mensagem sai quando você manda no chat. O Claude pede a sua permissão antes de cada envio, a não ser que você escolha “sempre permitir”.",
   "O Claude é instruído a enviar só com /zap ou /email e a ignorar o conector no resto da conversa.",
-  `Limite por hora: ${LIMITE_ENVIOS_HORA} mensagens no total, ${LIMITE_ENVIOS_AVULSOS_HORA} delas para contatos fora do cadastro. A mesma mensagem para o mesmo contato não sai de novo em ${JANELA_DUPLICATA_MS / MINUTO_MS} minutos.`,
+  `Limite por hora: ${LIMITE_ENVIOS_HORA} mensagens no total, ${LIMITE_ENVIOS_AVULSOS_HORA} delas para contatos fora do cadastro. Repetir pelo chat a mesma mensagem ao mesmo contato em menos de ${JANELA_DUPLICATA_MS / MINUTO_MS} minutos é bloqueado.`,
   "Um contato por vez. Não envia para grupo nem para lista.",
   "A chave em Automações › Sistema › Conector de envio do Claude desliga na hora.",
 ];

@@ -105,7 +105,10 @@ test('1b: ações só pela tela, com clique humano, token, cliente claude.ai e i
   emOrdem('executarAcao', corpoFuncao(acoes, 'async function executarAcao('), ['validarTokenTela(', 'if (!token.ok) return falha(', 'return executarRegistrada(ctx, pedido, REGRAS_TELA, fn);']);
   for (const bloco of blocos) assert.ok(!/executarRegistrada\(\s*ctx/.test(bloco.split('\nfunction ')[0].split('\nexport ')[0]), 'ferramenta da tela pulando o token do quadro');
   const exec = corpoFuncao(acoes, 'export async function executarRegistrada(');
-  emOrdem('executarRegistrada', exec, ['hasServiceKey()', 'clientePodeAgir(admin, ctx.clientId)', 'acoesLigadas(admin, regras.toggle)', 'jaRegistrada(', 'verificarLimites(', '.insert(', 'executarComoUsuario(']);
+  emOrdem('executarRegistrada', exec, ['hasServiceKey()', 'clientePodeAgir(admin, ctx.clientId)', 'acoesLigadas(admin, regras.toggle)', 'jaRegistrada(', 'verificarLimites(', '.insert(', 'rodarAcao(']);
+  assert.equal((acoes.match(/executarComoUsuario\(/g) ?? []).length, 1);
+  assert.match(corpoFuncao(acoes, 'async function rodarAcao('), /return await executarComoUsuario\(ctx\.usuarioId, fn\);/);
+  assert.equal((acoes.match(/await rodarAcao\(/g) ?? []).length, 1, 'ação executada fora das travas');
   assert.match(acoes, /const REGRAS_TELA: RegrasExecucao = \{\s*toggle: TOGGLE_ACOES,/);
   // Só o conector de envio (envio.ts) usa o núcleo sem o token da tela.
   for (const arquivo of fontesCrm()) {

@@ -3,15 +3,14 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
-  enviarMensagemDireta: vi.fn(),
-  enviarWhatsAppAvulso: vi.fn(),
+  enviarWhatsAppParaNumero: vi.fn(),
   enviarEmail: vi.fn(),
   executarComoUsuario: vi.fn(),
   admin: null as unknown,
 }));
 vi.mock("@/lib/actions/mensagem-direta", () => ({
-  enviarMensagemDireta: m.enviarMensagemDireta,
-  enviarWhatsAppAvulso: m.enviarWhatsAppAvulso,
+  enviarMensagemDireta: vi.fn(),
+  enviarWhatsAppParaNumero: m.enviarWhatsAppParaNumero,
 }));
 vi.mock("@/lib/actions/emails", () => ({ enviarEmail: m.enviarEmail }));
 vi.mock("@/lib/actions/leads", () => ({ aprovarLead: vi.fn(), reprovarLead: vi.fn() }));
@@ -25,13 +24,26 @@ vi.mock("./sessao-delegada", async (original) => ({
 
 import { type ContextoMcp } from "./auth";
 import { ENVIO_DIRETO } from "./capacidades";
+import { sha256Hex } from "./comum";
+import { conteudoPorLead } from "./contato-envio";
 import { chaveEnvio, criarServidorEnvio } from "./envio";
 import { JANELA_DUPLICATA_MS, LIMITE_ENVIOS_AVULSOS_HORA, LIMITE_ENVIOS_HORA } from "./limites";
+import { SessaoDelegadaErro } from "./sessao-delegada";
 
 const LEAD = "7f3a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
 const CLAUDE_AI = ["https://claude.ai/api/mcp/auth_callback"];
 const LOOPBACK = ["http://localhost:54321/callback"];
 const NUMERO = "(71) 99999-8888";
+const FICHA = {
+  athlete_name: "Ana",
+  guardian_name: "Bia",
+  guardian_whatsapp: "+5571999998888",
+  athlete_whatsapp: null,
+  guardian_email: "mae@exemplo.com",
+  email: "atleta@exemplo.com",
+  address_country: "BR",
+};
+const COM_FICHA = { tabelas: { form_submissions: FICHA } };
 
 interface Linha {
   id: string;
@@ -78,6 +90,7 @@ function adminFalso({ redirectUris = CLAUDE_AI, ativas = {}, recentes = [] }: Ce
           const q = {
             eq: (col: string, v: unknown) => ((filtros[col] = v), q),
             gte: () => q,
+            order: () => q,
             maybeSingle: async () => ({ data: linhas.find((l) => l.idempotencia === filtros.idempotencia) ?? null, error: null }),
             then: (resolver: (r: unknown) => unknown) => Promise.resolve({ data: [...linhas], error: null }).then(resolver),
           };
@@ -136,8 +149,7 @@ describe("conector de envio do Claude (/zap e /email)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     m.executarComoUsuario.mockImplementation(async (_u: string, fn: () => Promise<unknown>) => fn());
-    m.enviarMensagemDireta.mockResolvedValue({ success: true, detalhe: "Enviado para Ana." });
-    m.enviarWhatsAppAvulso.mockResolvedValue({ success: true });
+    m.enviarWhatsAppParaNumero.mockResolvedValue({ success: true });
     m.enviarEmail.mockResolvedValue({ success: true });
   });
 
@@ -158,25 +170,35 @@ describe("conector de envio do Claude (/zap e /email)", () => {
     const r = await chamar("enviar_whatsapp", { telefone: NUMERO, nome: "Carlos", mensagem: "oi" });
     expect(r.erro).toBe(false);
     expect(r.texto).toContain("+55 71 99999-8888");
-    expect(m.enviarWhatsAppAvulso).toHaveBeenCalledWith({ telefone: "+5571999998888", nome: "Carlos", mensagem: "oi" });
+    expect(m.enviarWhatsAppParaNumero).toHaveBeenCalledWith({ telefone: "+5571999998888", nome: "Carlos", mensagem: "oi" });
     expect(linhas).toMatchObject([{ acao: "enviar_whatsapp", alvo_id: null, status: "ok" }]);
   });
 
-  it("should send to a lead through the same action the screens use", async () => {
-    const { chamar, linhas } = await conectar();
-    const r = await chamar("enviar_whatsapp", { lead_id: LEAD, mensagem: "Reunião confirmada." });
-    expect(r.erro).toBe(false);
-    expect(m.enviarMensagemDireta).toHaveBeenCalledWith({ canal: "whatsapp", leadId: LEAD, mensagem: "Reunião confirmada." });
-    expect(m.enviarWhatsAppAvulso).not.toHaveBeenCalled();
+  it("should send to a lead's guardian and say who actually received it", async () => {
+    const { chamar, linhas } = await conectar(COM_FICHA);
+    // "oi" tem 2 letras: o mínimo de 5 é do compositor das telas, não daqui.
+    const r = await chamar("enviar_whatsapp", { lead_id: LEAD, mensagem: "oi" });
+    expect(JSON.parse(r.texto).mensagem).toBe("WhatsApp enviado para Bia (…8888), responsável por Ana.");
+    expect(m.enviarWhatsAppParaNumero).toHaveBeenCalledWith({ telefone: "+5571999998888", nome: "Bia", mensagem: "oi" });
     expect(linhas[0].alvo_id).toBe(LEAD);
+  });
+
+  it("should heal a lead's phone saved without 55 and refuse a broken one before recording anything", async () => {
+    const semDdi = await conectar({ tabelas: { form_submissions: { ...FICHA, guardian_whatsapp: "+28999711222" } } });
+    await semDdi.chamar("enviar_whatsapp", { lead_id: LEAD, mensagem: "Olá" });
+    expect(m.enviarWhatsAppParaNumero).toHaveBeenLastCalledWith(expect.objectContaining({ telefone: "+5528999711222" }));
+
+    const quebrado = await conectar({ tabelas: { form_submissions: { ...FICHA, guardian_whatsapp: "+31" } } });
+    expect((await quebrado.chamar("enviar_whatsapp", { lead_id: LEAD, mensagem: "Olá" })).texto).toMatch(/telefone do cadastro/);
+    expect(quebrado.linhas).toHaveLength(0);
   });
 
   it("should e-mail an informed address or the lead's guardian address", async () => {
     const avulso = await conectar();
-    await avulso.chamar("enviar_email", { email: "Pessoa@Exemplo.com", assunto: "Oi", mensagem: "Olá" });
+    await avulso.chamar("enviar_email", { email: "pessoa@exemplo.com", assunto: "Oi", mensagem: "Olá" });
     expect(m.enviarEmail).toHaveBeenLastCalledWith({ para: "pessoa@exemplo.com", assunto: "Oi", corpo: "Olá", formSubmissionId: undefined });
 
-    const lead = await conectar({ tabelas: { form_submissions: { guardian_email: "mae@exemplo.com", email: "atleta@exemplo.com" } } });
+    const lead = await conectar(COM_FICHA);
     const r = await lead.chamar("enviar_email", { lead_id: LEAD, assunto: "Oi", mensagem: "Olá" });
     expect(m.enviarEmail).toHaveBeenLastCalledWith({ para: "mae@exemplo.com", assunto: "Oi", corpo: "Olá", formSubmissionId: LEAD });
     expect(r.texto).not.toContain("mae@exemplo.com");
@@ -194,7 +216,7 @@ describe("conector de envio do Claude (/zap e /email)", () => {
     }
     expect((await chamar("enviar_email", { assunto: "a", mensagem: "b" })).erro).toBe(true);
     expect(linhas).toHaveLength(0);
-    expect(m.enviarWhatsAppAvulso).not.toHaveBeenCalled();
+    expect(m.enviarWhatsAppParaNumero).not.toHaveBeenCalled();
     expect(m.enviarEmail).not.toHaveBeenCalled();
   });
 
@@ -203,18 +225,57 @@ describe("conector de envio do Claude (/zap e /email)", () => {
     const args = { telefone: NUMERO, mensagem: "Olá" };
     await Promise.all([chamar("enviar_whatsapp", args), chamar("enviar_whatsapp", args)]);
     await chamar("enviar_whatsapp", { ...args, telefone: "+55 71 99999-8888" });
-    expect(m.enviarWhatsAppAvulso).toHaveBeenCalledTimes(1);
+    expect(m.enviarWhatsAppParaNumero).toHaveBeenCalledTimes(1);
   });
 
-  it("should warn that a failed attempt may have arrived instead of resending", async () => {
-    m.enviarWhatsAppAvulso.mockResolvedValue({ success: false, error: "Tempo esgotado" });
+  it("should not send twice to the same person reached by name and then by number", async () => {
+    const { chamar } = await conectar(COM_FICHA);
+    await chamar("enviar_whatsapp", { lead_id: LEAD, mensagem: "Olá" });
+    const peloNumero = await chamar("enviar_whatsapp", { telefone: NUMERO, mensagem: "Olá" });
+    expect(peloNumero.texto).toMatch(/já tinha sido feita/);
+    await chamar("enviar_email", { lead_id: LEAD, assunto: "Oi", mensagem: "Olá" });
+    await chamar("enviar_email", { email: "Mae@Exemplo.com", assunto: "Oi", mensagem: "Olá" });
+    expect(m.enviarWhatsAppParaNumero).toHaveBeenCalledTimes(1);
+    expect(m.enviarEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("should not repeat what a card of the main connector just sent, or may have sent", async () => {
+    const hash = sha256Hex(JSON.stringify({ acao: "enviar_whatsapp", conteudo: conteudoPorLead(LEAD, "whatsapp", "Olá, tudo bem?") }));
+    for (const [status, aviso] of [["ok", /acabou de ser enviada/], ["erro", /pode ter chegado/], ["executando", /ainda está sendo enviada/]] as const) {
+      const { chamar } = await conectar({ ...COM_FICHA, recentes: [{ alvo_id: LEAD, payload_hash: hash, status }] });
+      expect((await chamar("enviar_whatsapp", { lead_id: LEAD, mensagem: "Olá, tudo bem?" })).texto, status).toMatch(aviso);
+    }
+    expect(m.enviarWhatsAppParaNumero).not.toHaveBeenCalled();
+  });
+
+  it("should warn at the first unconfirmed failure and never tell the model to try again", async () => {
+    m.enviarEmail.mockResolvedValue({ success: false, incerto: true, error: "Tempo esgotado (20s) ao enviar o e-mail. Tente novamente." });
+    const { chamar } = await conectar();
+    const args = { email: "a@exemplo.com", assunto: "Oi", mensagem: "Olá" };
+    const primeira = await chamar("enviar_email", args);
+    expect(primeira.erro).toBe(true);
+    expect(primeira.texto).toMatch(/^Tempo esgotado \(20s\) ao enviar o e-mail\. Pode ter chegado mesmo assim/);
+    expect(primeira.texto).not.toMatch(/tente novamente/i);
+    expect((await chamar("enviar_email", args)).texto).toMatch(/pode ter chegado mesmo assim/i);
+    expect(m.enviarEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("should allow a retry, without a false warning, when nothing was sent", async () => {
+    m.executarComoUsuario.mockRejectedValueOnce(new SessaoDelegadaErro("Não foi possível abrir a sessão da ação."));
     const { chamar } = await conectar();
     const args = { telefone: NUMERO, mensagem: "Olá" };
-    expect((await chamar("enviar_whatsapp", args)).texto).toBe("Tempo esgotado");
-    const segunda = await chamar("enviar_whatsapp", args);
-    expect(segunda.erro).toBe(true);
-    expect(segunda.texto).toMatch(/pode ter chegado mesmo assim/i);
-    expect(m.enviarWhatsAppAvulso).toHaveBeenCalledTimes(1);
+    expect((await chamar("enviar_whatsapp", args)).texto).toBe("Não foi possível abrir a sessão da ação.");
+    expect((await chamar("enviar_whatsapp", args)).erro).toBe(false);
+    expect(m.enviarWhatsAppParaNumero).toHaveBeenCalledTimes(1);
+  });
+
+  it("should hold the hourly cap when the model fires many sends at once", async () => {
+    const { chamar } = await conectar();
+    const rs = await Promise.all(
+      Array.from({ length: 40 }, (_, i) => chamar("enviar_whatsapp", { telefone: `71 99999-${String(1000 + i)}`, mensagem: "Olá" })),
+    );
+    expect(m.enviarWhatsAppParaNumero).toHaveBeenCalledTimes(LIMITE_ENVIOS_AVULSOS_HORA);
+    expect(rs.filter((r) => !r.erro)).toHaveLength(LIMITE_ENVIOS_AVULSOS_HORA);
   });
 
   it("should obey its own switch, closed on read errors, independent from the screens' switch", async () => {
@@ -223,24 +284,26 @@ describe("conector de envio do Claude (/zap e /email)", () => {
       const { chamar } = await conectar({ ativas });
       expect((await chamar("enviar_whatsapp", args)).texto).toMatch(/desligado/);
     }
-    expect(m.enviarWhatsAppAvulso).not.toHaveBeenCalled();
+    expect(m.enviarWhatsAppParaNumero).not.toHaveBeenCalled();
     const { chamar } = await conectar({ ativas: { conector_claude_acoes: false } });
     expect((await chamar("enviar_whatsapp", args)).erro).toBe(false);
   });
 
   it("should refuse clients other than claude.ai", async () => {
     const { chamar } = await conectar({ redirectUris: LOOPBACK });
-    expect((await chamar("enviar_whatsapp", { telefone: NUMERO, mensagem: "Olá" })).erro).toBe(true);
-    expect(m.enviarWhatsAppAvulso).not.toHaveBeenCalled();
+    const r = await chamar("enviar_whatsapp", { telefone: NUMERO, mensagem: "Olá" });
+    expect(r.erro).toBe(true);
+    expect(r.texto).toMatch(/só funciona pelo Claude web ou app/);
+    expect(m.enviarWhatsAppParaNumero).not.toHaveBeenCalled();
   });
 
   it("should cap messages per hour, with a tighter cap for people outside the CRM", async () => {
     const args = { mensagem: "Olá" };
-    const cheio = await conectar({ recentes: Array.from({ length: LIMITE_ENVIOS_AVULSOS_HORA }, () => ({ alvo_id: null })) });
+    const cheio = await conectar({ ...COM_FICHA, recentes: Array.from({ length: LIMITE_ENVIOS_AVULSOS_HORA }, () => ({ alvo_id: null })) });
     expect((await cheio.chamar("enviar_whatsapp", { ...args, telefone: NUMERO })).texto).toMatch(/fora do cadastro/);
     expect((await cheio.chamar("enviar_whatsapp", { ...args, lead_id: LEAD })).erro).toBe(false);
 
-    const teto = await conectar({ recentes: Array.from({ length: LIMITE_ENVIOS_HORA }, () => ({ alvo_id: LEAD })) });
+    const teto = await conectar({ ...COM_FICHA, recentes: Array.from({ length: LIMITE_ENVIOS_HORA }, () => ({ alvo_id: LEAD })) });
     expect((await teto.chamar("enviar_whatsapp", { ...args, lead_id: LEAD })).erro).toBe(true);
   });
 

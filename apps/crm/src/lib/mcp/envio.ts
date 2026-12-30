@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import { enviarEmail } from "@/lib/actions/emails";
-import { enviarMensagemDireta, enviarWhatsAppAvulso } from "@/lib/actions/mensagem-direta";
+import { enviarWhatsAppParaNumero } from "@/lib/actions/mensagem-direta";
 import { montarFiltroBusca } from "@/lib/revisao-leads";
 
 import { executarRegistrada, REGRAS_ENVIO_DIRETO, type ResultadoAcao } from "./acoes";
@@ -17,8 +17,9 @@ import {
   type ContextoServidor,
   type ResultadoFerramenta,
 } from "./comum";
+import { conteudoPorEndereco, conteudoPorLead, lerContatoLead, type CanalEnvio } from "./contato-envio";
 import { JANELA_DUPLICATA_MS } from "./limites";
-import { normalizarDestinoWhatsApp } from "./telefone";
+import { destinoDoCadastro, normalizarDestinoWhatsApp } from "./telefone";
 
 // ════════════════════════════════════════════════════════════════════════
 // Conector de ENVIO do Claude (/api/mcp-envio) — /zap e /email.
@@ -40,6 +41,8 @@ import { normalizarDestinoWhatsApp } from "./telefone";
 const VERSAO_SERVIDOR = "1.0.0";
 const NOME_MIN = 2;
 const NOME_MAX = 80;
+/** Teto de `nome` em enviarWhatsAppParaNumero: nome longo no cadastro não pode barrar o envio. */
+const NOME_TRILHA_MAX = 120;
 const CONTATOS_MAX = 5;
 const WHATSAPP_MAX = 2000;
 const EMAIL_MAX = 10_000;
@@ -63,7 +66,8 @@ export const INSTRUCOES_ENVIO = [
   "Destino: um lead cadastrado (ache com `buscar_contato` e use o id) ou o número/e-mail que a própria pessoa escreveu no chat.",
   "Se o nome trouxer mais de um contato, ou nenhum, pergunte antes de enviar. Nunca invente nem complete número ou e-mail.",
   "Se a pessoa ditou o texto, envie exatamente o que ela ditou. Se deu só a ideia, escreva curto, em português, no tom dela, sem prometer bolsa.",
-  "Um destino por envio. Não envie a mesma mensagem para uma lista: para volume existe o Engine.",
+  "Um destino por envio, um envio de cada vez: espere o resultado antes do próximo. Não envie a mesma mensagem para uma lista: para volume existe o Engine.",
+  "Se o número for recusado por estar incompleto ou ambíguo, pergunte à pessoa; não tente outra grafia por conta própria.",
   "Depois do resultado, diga para quem foi e repita o texto enviado. \"Enviado\" quer dizer aceito pelo serviço de envio: não confirme entrega nem leitura.",
   "Se falhar, conte o motivo e não tente de novo sozinho.",
 ].join(" ");
@@ -71,7 +75,12 @@ export const INSTRUCOES_ENVIO = [
 interface Destino {
   /** form_submissions.id quando é lead; null = contato fora do cadastro. */
   leadId: string | null;
-  valor: string;
+  /** E.164 ou e-mail para onde vai de fato. */
+  endereco: string;
+  /** Como o resultado nomeia quem recebeu. */
+  quem: string;
+  /** Nome para a trilha do Engine. */
+  nome?: string;
 }
 
 /**
@@ -93,25 +102,66 @@ function destinoUnico(leadId: string | undefined, contato: string | undefined, r
   return null;
 }
 
+/** Resposta de uma server action de envio → resultado que não promete o que não sabe. */
+function traduzir(
+  canal: CanalEnvio,
+  destino: Destino,
+  r: { success: boolean; error?: string; detalhe?: string; incerto?: boolean },
+): ResultadoAcao {
+  const rotulo = canal === "whatsapp" ? "WhatsApp" : "E-mail";
+  if (r.success) return { ok: true, mensagem: `${rotulo} enviado para ${destino.quem}.${r.detalhe ? ` ${r.detalhe}` : ""}` };
+  // As actions dizem "Tente novamente" para quem está na tela; aqui quem lê é
+  // o modelo, e repetir um envio em dúvida faria a pessoa receber duas vezes.
+  const motivo = (r.error ?? "Falha no envio.").replace(/\s*Tente novamente[^.]*\./i, "");
+  return { ok: false, mensagem: motivo, naoSaiu: !r.incerto };
+}
+
 function enviar(
   ctx: ContextoServidor,
-  canal: "whatsapp" | "email",
+  canal: CanalEnvio,
   destino: Destino,
-  corpo: Record<string, string>,
+  texto: { mensagem: string; assunto?: string },
   fn: () => Promise<ResultadoAcao>,
 ): Promise<ResultadoFerramenta> {
-  const conteudo = { canal, destino: destino.leadId ?? destino.valor, ...corpo };
+  const { mensagem, assunto } = texto;
+  const { leadId } = destino;
+  const conteudo = conteudoPorEndereco(canal, destino.endereco, mensagem, assunto);
   return executarRegistrada(
     ctx,
     {
       acao: canal === "whatsapp" ? "enviar_whatsapp" : "enviar_email",
-      alvoId: destino.leadId,
+      alvoId: leadId,
       idempotencia: chaveEnvio(ctx.usuarioId, conteudo),
       conteudo,
+      // O quadro do conector principal registra o mesmo envio pelo lead.
+      equivalentes: async () => (leadId ? [conteudoPorLead(leadId, canal, mensagem, assunto)] : []),
     },
     REGRAS_ENVIO_DIRETO,
     fn,
   );
+}
+
+/** Lead → para onde a mensagem vai e quem de fato recebe (responsável ou atleta). */
+async function destinoDoLead(ctx: ContextoServidor, leadId: string, canal: CanalEnvio): Promise<Destino | { erro: string }> {
+  const contato = await lerContatoLead(ctx, leadId);
+  if ("erro" in contato) return contato;
+  const doResponsavel = canal === "whatsapp" ? contato.whatsappDoResponsavel : contato.emailDoResponsavel;
+  const nome = doResponsavel ? (contato.responsavel ?? "responsável") : contato.atleta;
+  const montar = (endereco: string): Destino => ({
+    leadId,
+    endereco,
+    nome: nome.slice(0, NOME_TRILHA_MAX),
+    quem: `${nome} (${mascararContato(endereco)})${doResponsavel ? `, responsável por ${contato.atleta}` : ""}`,
+  });
+  if (canal === "email") return contato.email ? montar(contato.email) : { erro: "Lead sem e-mail cadastrado." };
+  if (!contato.whatsapp) return { erro: "Lead sem telefone cadastrado." };
+  const numero = destinoDoCadastro(contato.whatsapp, contato.pais);
+  return numero.ok ? montar(numero.e164) : { erro: numero.erro };
+}
+
+function destinoInformado(telefone: string, nome: string | undefined): Destino | { erro: string } {
+  const numero = normalizarDestinoWhatsApp(telefone);
+  return numero.ok ? { leadId: null, endereco: numero.e164, quem: numero.exibicao, nome } : { erro: numero.erro };
 }
 
 function registrarBusca(server: McpServer, ctx: ContextoServidor): void {
@@ -181,38 +231,13 @@ function registrarWhatsApp(server: McpServer, ctx: ContextoServidor): void {
       executar(ctx, "enviar_whatsapp", async () => {
         const erro = destinoUnico(lead_id, telefone, "número");
         if (erro) return falha(erro);
-        if (lead_id) {
-          return enviar(ctx, "whatsapp", { leadId: lead_id, valor: lead_id }, { mensagem }, async () => {
-            const r = await enviarMensagemDireta({ canal: "whatsapp", leadId: lead_id, mensagem });
-            return r.success
-              ? { ok: true, mensagem: `WhatsApp: ${r.detalhe ?? "enviado."}` }
-              : { ok: false, mensagem: r.error ?? "Falha no envio." };
-          });
-        }
-        const numero = normalizarDestinoWhatsApp(telefone ?? "");
-        if (!numero.ok) return falha(numero.erro);
-        return enviar(ctx, "whatsapp", { leadId: null, valor: numero.e164 }, { mensagem }, async () => {
-          const r = await enviarWhatsAppAvulso({ telefone: numero.e164, nome, mensagem });
-          return r.success
-            ? { ok: true, mensagem: `WhatsApp enviado para ${numero.exibicao}.${r.detalhe ? ` ${r.detalhe}` : ""}` }
-            : { ok: false, mensagem: r.error ?? "Falha no envio." };
-        });
+        const destino = lead_id ? await destinoDoLead(ctx, lead_id, "whatsapp") : destinoInformado(telefone ?? "", nome);
+        if ("erro" in destino) return falha(destino.erro);
+        return enviar(ctx, "whatsapp", destino, { mensagem }, async () =>
+          traduzir("whatsapp", destino, await enviarWhatsAppParaNumero({ telefone: destino.endereco, nome: destino.nome, mensagem })),
+        );
       }),
   );
-}
-
-/** E-mail do lead, na mesma ordem das telas: responsável primeiro. */
-async function emailDoLead(ctx: ContextoServidor, leadId: string): Promise<{ email: string } | { erro: string }> {
-  const { data, error } = await ctx.supabase
-    .from("form_submissions")
-    .select("guardian_email, email")
-    .eq("id", leadId)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (error) return { erro: `Erro ao ler o cadastro: ${error.message}` };
-  if (!data) return { erro: "Lead não encontrado (excluído?)." };
-  const email = data.guardian_email ?? data.email;
-  return email ? { email } : { erro: "Lead sem e-mail cadastrado." };
 }
 
 function registrarEmail(server: McpServer, ctx: ContextoServidor): void {
@@ -235,19 +260,13 @@ function registrarEmail(server: McpServer, ctx: ContextoServidor): void {
       executar(ctx, "enviar_email", async () => {
         const erro = destinoUnico(lead_id, email, "e-mail");
         if (erro) return falha(erro);
-        let para = email?.toLowerCase() ?? "";
-        if (lead_id) {
-          const r = await emailDoLead(ctx, lead_id);
-          if ("erro" in r) return falha(r.erro);
-          para = r.email;
-        }
-        return enviar(ctx, "email", { leadId: lead_id ?? null, valor: para }, { assunto, mensagem }, async () => {
-          const r = await enviarEmail({ para, assunto, corpo: mensagem, formSubmissionId: lead_id });
-          const quem = lead_id ? mascararContato(para) : para;
-          return r.success
-            ? { ok: true, mensagem: `E-mail enviado para ${quem}.${r.detalhe ? ` ${r.detalhe}` : ""}` }
-            : { ok: false, mensagem: r.error ?? "Falha no envio." };
-        });
+        const destino = lead_id
+          ? await destinoDoLead(ctx, lead_id, "email")
+          : { leadId: null, endereco: email ?? "", quem: email ?? "" };
+        if ("erro" in destino) return falha(destino.erro);
+        return enviar(ctx, "email", destino, { mensagem, assunto }, async () =>
+          traduzir("email", destino, await enviarEmail({ para: destino.endereco, assunto, corpo: mensagem, formSubmissionId: lead_id })),
+        );
       }),
   );
 }
