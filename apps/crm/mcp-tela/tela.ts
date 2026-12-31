@@ -44,6 +44,8 @@ interface Visao {
   concluido?: { tipo: TipoAviso; mensagem: string; resumo?: string };
   /** Tentativa atual do quadro (cada erro avança; a chave de cada uma deriva de `chave_quadro`). */
   tentativa?: number;
+  /** O que a pessoa abriu/escolheu nesta tela: sobrevive ao redesenho e à volta do compositor. */
+  ui?: Dados;
 }
 
 interface Etapa {
@@ -91,12 +93,13 @@ const TITULOS: Record<string, string> = {
   listar_deals: "Pipeline",
   painel_executivo: "Painel executivo",
   conversa_whatsapp: "Conversa no WhatsApp",
+  enviar_whatsapp: "WhatsApp enviado",
   agenda_reunioes: "Agenda de reuniões",
   tarefas_abertas: "Tarefas abertas",
   cobranca_parcelas: "Cobrança",
   marketing_cac: "Marketing e CAC",
   saude_sistema: "Saúde do sistema",
-  caixa_whatsapp: "Caixa do WhatsApp",
+  caixa_whatsapp: "Conversas do WhatsApp",
   caixa_email: "Caixa de e-mail",
   conversa_email: "Conversa de e-mail",
   fluxos_resumo: "Fluxos",
@@ -766,15 +769,293 @@ function telaPainel(d: Dados): HTMLElement {
   );
 }
 
-function telaConversa(d: Dados): HTMLElement {
-  const msgs = lista<Dados>(d.mensagens);
+// ─── Conversa do WhatsApp: recebeu? leu? respondeu? ────────────────────
+
+/** Esperas (s) entre as buscas automáticas: rápido no começo, para em ~5 min. */
+const ESPERAS_S = [3, 4, 5, 6, 8, 10, 15, 20, 30, 30, 60, 60, 60];
+/** Mensagem de dias atrás não muda enquanto a pessoa olha: aí só o botão Atualizar. */
+const ACOMPANHAR_ATE_MS = 24 * 3_600_000;
+/** Conversa do chat reaberta depois: busca de novo antes de mostrar "ainda não". */
+const DADO_VELHO_MS = 60_000;
+/** O WhatsApp carimba a mensagem antes de o envio responder ao Engine. */
+const FOLGA_ENVIO_MS = 5 * 60_000;
+const FOLGA_FIM_PX = 24;
+
+const TIQUE_1 = '<svg viewBox="0 0 16 11" width="16" height="11" aria-hidden="true"><path d="M3.5 6l3 3 6-7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const TIQUE_2 = '<svg viewBox="0 0 16 11" width="16" height="11" aria-hidden="true"><path d="M1 6l3 3 6-7.5M7.5 8.5l.5.5 6-7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const TIQUES: Record<string, { svg: string; classe: string; nome: string }> = {
+  enviada: { svg: TIQUE_1, classe: "", nome: "Enviada" },
+  aguardando_entrega: { svg: TIQUE_1, classe: "", nome: "Enviada, sem confirmação de entrega" },
+  entregue: { svg: TIQUE_2, classe: "", nome: "Recebeu" },
+  lida: { svg: TIQUE_2, classe: "tique-lida", nome: "Leu" },
+  respondida: { svg: TIQUE_2, classe: "tique-lida", nome: "Respondeu depois" },
+};
+
+function tique(situacao: unknown): HTMLElement | null {
+  const t = TIQUES[String(situacao)];
+  if (!t) return null;
+  const el = h("span", { class: `tique ${t.classe}`, title: t.nome });
+  el.innerHTML = t.svg; // desenho fixo daqui de cima, nunca texto de mensagem
+  el.append(h("span", { class: "sr" }, t.nome));
+  return el;
+}
+
+/** "Mariana - Resp - Pedro" → MP seria outra pessoa: as iniciais são só de quem fala. */
+function avatar(nome: unknown): HTMLElement {
+  const palavras = String(nome ?? "").split(" - ")[0].split(/\s+/).filter((p) => /^\p{L}/u.test(p));
+  const letras = palavras.length > 1 ? palavras[0][0] + palavras[palavras.length - 1][0] : (palavras[0]?.[0] ?? "#");
+  return h("span", { class: "avatar", "aria-hidden": "true" }, letras.toUpperCase());
+}
+
+const diaDe = (iso: unknown): string => dataHora(iso).slice(0, 5);
+const horaDe = (iso: unknown): string => (typeof iso === "string" ? dataHora(iso).slice(-5) : "");
+
+/** Como nas listas de conversa: hoje mostra a hora, antes mostra o dia. */
+const quando = (iso: unknown): string => (diaDe(iso) === diaDe(new Date().toISOString()) ? horaDe(iso) : diaDe(iso));
+
+/** O caminho da última mensagem da equipe. `aguardando`: acabou de sair e ainda não apareceu no espelho. */
+function passosEnvio(u: Dados, aguardando: boolean): HTMLElement {
+  const passo = (nome: string, estado: unknown, em: unknown): HTMLElement => {
+    const feito = estado === "sim";
+    const detalhe = feito ? (em ? dataHora(em).replace(", ", " ") : "sim") : estado === "ainda_nao" ? (nome === "Respondeu" ? "ainda não" : "sem confirmação") : aguardando ? "aguardando" : "sem aviso";
+    return h("li", { class: `passo ${feito ? "passo-feito" : ""}` },
+      h("span", { class: "passo-ponto", "aria-hidden": "true" }, feito ? "✓" : ""),
+      h("span", { class: "passo-nome" }, nome),
+      h("span", { class: "passo-quando" }, detalhe));
+  };
+  return h("ol", { class: "passos", "aria-label": "Situação da última mensagem da equipe" },
+    passo("Enviada", "sim", u.enviada_em),
+    passo("Recebeu", u.recebeu, u.recebeu_em),
+    passo("Leu", u.leu, u.leu_em),
+    passo("Respondeu", u.respondeu ? "sim" : "ainda_nao", u.respondeu_em));
+}
+
+/** Por que falta um "recebeu" ou "leu": sem isso a pessoa lê "sem aviso" como "não chegou". */
+function notaEnvio(d: Dados, u: Dados): string | null {
+  if (u.respondeu) return null;
+  if (d.avisos_entrega === "indisponiveis") return "Não deu para ler os avisos de entrega agora. Toque em Atualizar.";
+  if (d.avisos_entrega === "parados" && Date.parse(String(u.enviada_em)) > Date.parse(String(d.ultimo_aviso_em))) {
+    return `Os avisos de entrega do WhatsApp pararam de chegar em ${diaDe(d.ultimo_aviso_em)}. Por enquanto dá para ver se a pessoa respondeu.`;
+  }
+  if (d.avisos_entrega !== "ativos" && d.avisos_entrega !== "parados") return "O WhatsApp ainda não avisa o Easy Control quando a pessoa recebe ou lê. Por enquanto dá para ver se ela respondeu.";
+  if (u.recebeu === "sem_aviso") return "Esta mensagem é de antes dos avisos de entrega: só dá para ver se a pessoa respondeu.";
+  if (u.recebeu === "sim" && u.leu === "ainda_nao") return "Quem desliga a confirmação de leitura no WhatsApp nunca aparece como “Leu”.";
+  return null;
+}
+
+/** Já aconteceu de a Z-API aceitar o envio e não entregar nada: silêncio aqui seria enganoso. */
+const NAO_APARECEU = "Esta mensagem ainda não apareceu na conversa do WhatsApp da empresa. Confira no celular se ela saiu.";
+
+function bolha(m: Dados): HTMLElement {
+  const daEquipe = m.de === "equipe";
+  return h("div", { class: `bolha ${daEquipe ? "bolha-equipe" : "bolha-familia"}` },
+    h("span", { class: "sr" }, daEquipe ? "Equipe: " : "Família: "),
+    m.texto ? String(m.texto) : h("em", null, `[${rotulo(m.tipo) ?? "mensagem"}]`),
+    h("span", { class: "bolha-hora" }, [horaDe(m.em), m.numero].filter(Boolean).join(" · "), tique(m.situacao)));
+}
+
+function bolhasPorDia(mensagens: Dados[]): Node[] {
+  const saida: Node[] = [];
+  let dia = "";
+  for (const m of mensagens) {
+    const d = typeof m.em === "string" ? diaDe(m.em) : dia;
+    if (d !== dia) saida.push(h("div", { class: "chat-dia" }, d === diaDe(new Date().toISOString()) ? "Hoje" : d));
+    dia = d;
+    saida.push(bolha(m));
+  }
+  return saida;
+}
+
+interface OpcoesConversa {
+  ferramenta: "conversa_whatsapp" | "acompanhar_conversa";
+  args: Dados;
+  /** null = buscar já. */
+  inicial: Dados | null;
+  /** Mensagem que acabou de sair: aparece na hora, antes de o espelho registrar. */
+  enviada?: EnvioRecente | null;
+  aoMudar: (d: Dados) => void;
+  acoes?: (d: Dados) => Filho[];
+  /** Volta para a lista (só aparece na tela estreita). */
+  aoVoltar?: () => void;
+}
+
+interface EnvioRecente {
+  texto: string;
+  /** null = resultado sem horário (envio repetido): vale a mensagem igual mais recente. */
+  em: string | null;
+}
+
+/** O que saiu pelo compositor, por lead: a conversa aberta depois mostra esta mensagem, não a anterior. */
+const enviosDaTela = new Map<string, EnvioRecente>();
+
+const SEM_CONFIRMACAO: Dados = { enviada_em: null, recebeu: "sem_aviso", leu: "sem_aviso", respondeu: false };
+
+/** Mensagens + o que acabou de ser enviado, enquanto o espelho não o registrou. */
+function comEnvioRecente(d: Dados, enviada: EnvioRecente | null | undefined): { mensagens: Dados[]; ultimo: Dados | null; pendente: boolean } {
+  const mensagens = lista<Dados>(d.mensagens);
+  const ultimo = d.ultimo_envio ? obj(d.ultimo_envio) : null;
+  if (!enviada) return { mensagens, ultimo, pendente: false };
+  const desde = enviada.em ? Date.parse(enviada.em) - FOLGA_ENVIO_MS : 0;
+  const registrada = mensagens.some((m) => m.de === "equipe" && String(m.texto ?? "").trim() === enviada.texto && Date.parse(String(m.em)) >= desde);
+  // Lista cortada depois do envio: a mensagem só ficou para trás, não sumiu.
+  const ficouParaTras = d.ha_mais_antigas === true && enviada.em !== null && Date.parse(String(mensagens[0]?.em)) > Date.parse(enviada.em);
+  if (registrada || ficouParaTras) return { mensagens, ultimo, pendente: false };
+  return {
+    mensagens: [...mensagens, { de: "equipe", texto: enviada.texto, em: enviada.em, situacao: "enviada" }],
+    ultimo: { ...SEM_CONFIRMACAO, enviada_em: enviada.em },
+    pendente: true,
+  };
+}
+
+function cabecaConversa(d: Dados, aoVoltar?: () => void): HTMLElement {
+  const doAtleta = d.numero_de === "atleta" && Boolean(d.atleta);
+  const nome = (doAtleta ? d.atleta : d.responsavel) ?? d.nome ?? d.atleta ?? d.nome_whatsapp ?? `Número ${texto(d.telefone)}`;
+  const sub = [doAtleta ? "Atleta" : d.lead_id && d.atleta && d.atleta !== nome ? `Família de ${texto(d.atleta)}` : null, d.telefone].filter(Boolean).join(" · ");
+  return h("div", { class: "conversa-cabeca" },
+    aoVoltar ? h("button", { type: "button", class: "voltar so-estreito", onclick: aoVoltar, "aria-label": "Voltar para as conversas" }, "←") : null,
+    avatar(nome),
+    h("div", { class: "conversa-quem" }, h("div", { class: "item-titulo" }, String(nome)), h("div", { class: "item-meta" }, sub)));
+}
+
+/** Uma conversa que se atualiza sozinha por alguns minutos (e pelo botão) enquanto está na tela. */
+function conversaViva(o: OpcoesConversa): HTMLElement {
+  let dados = o.inicial;
+  let passo = 0;
+  let espera: ReturnType<typeof setTimeout> | undefined;
+  let buscando = false;
+  let erro: string | null = null;
+  const chat = h("div", { class: "chat", role: "log", "aria-label": "Mensagens", tabindex: "0" });
+  const topo = h("div", { class: "form" });
+  const falha = h("div", { class: "aviso aviso-erro", role: "alert", hidden: true });
+  const acoes = h("span", { class: "acoes" });
+  const atualizar = h("button", { type: "button", onclick: () => { passo = 0; void buscar(); } }, "Atualizar");
+  const visto = h("span", { class: "item-meta" });
+  const el = h("section", { class: "conversa", tabindex: "-1", "aria-label": "Conversa" },
+    topo, chat, falha, h("div", { class: "acoes conversa-rodape" }, acoes, atualizar, visto));
+  let desenhado = "";
+  let acoesPara = "";
+
+  const enviada = (): EnvioRecente | null => {
+    if (o.enviada) return o.enviada;
+    const lead = dados?.lead_id;
+    return typeof lead === "string" && dados?.responder_neste_numero !== false ? (enviosDaTela.get(lead) ?? null) : null;
+  };
+  /** Vale continuar buscando sozinho? Só para mensagem recente, e por alguns minutos. */
+  const acompanhando = (): boolean => {
+    if (passo >= ESPERAS_S.length) return false;
+    const recente = enviada();
+    if (recente && !recente.em) return true;
+    const saidas = [recente?.em, obj(dados?.ultimo_envio).enviada_em].map((em) => Date.parse(String(em)) || 0);
+    return Date.now() - Math.max(...saidas) < ACOMPANHAR_ATE_MS;
+  };
+
+  const pintarConversa = (d: Dados) => {
+    const { mensagens, ultimo, pendente } = comEnvioRecente(d, enviada());
+    const esperando = pendente && !erro && (!dados || buscando || acompanhando());
+    const nota = !ultimo || esperando || (pendente && erro) ? null : pendente ? NAO_APARECEU : notaEnvio(d, ultimo);
+    // Nada mudou desde a última busca: não mexe na rolagem nem no texto selecionado.
+    const agora = JSON.stringify([dados !== null, d.aviso, mensagens, ultimo, esperando, nota]);
+    if (agora === desenhado) return;
+    desenhado = agora;
+    const noFim = chat.scrollHeight - chat.scrollTop - chat.clientHeight <= FOLGA_FIM_PX;
+    topo.replaceChildren(...[
+      dados ? cabecaConversa(d, o.aoVoltar) : null,
+      ultimo ? passosEnvio(ultimo, esperando) : null,
+      nota ? h("p", { class: "item-meta" }, nota) : null,
+      d.aviso ? h("div", { class: "aviso aviso-info" }, texto(d.aviso)) : null,
+    ].filter((x): x is HTMLElement => x !== null));
+    chat.replaceChildren(...(mensagens.length > 0 ? bolhasPorDia(mensagens) : [vazio(dados ? "Nenhuma mensagem com este número desde julho de 2026." : "Carregando…")]));
+    if (noFim) requestAnimationFrame(() => (chat.scrollTop = chat.scrollHeight));
+  };
+
+  const pintar = () => {
+    const d = dados ?? {};
+    pintarConversa(d);
+    falha.hidden = !erro;
+    falha.textContent = erro ?? "";
+    // Os botões apontam para UMA família: se o dono da conversa mudar, eles mudam junto.
+    const para = JSON.stringify([d.lead_id, d.destino_resposta, d.responder_neste_numero]);
+    if (dados && para !== acoesPara) {
+      acoesPara = para;
+      acoes.replaceChildren(...(o.acoes?.(d) ?? []).filter((x): x is HTMLElement => x instanceof HTMLElement));
+    }
+    atualizar.setAttribute("aria-busy", String(buscando));
+    atualizar.textContent = buscando ? "Atualizando…" : "Atualizar";
+    visto.textContent = typeof d.consultado_em === "string" ? `Visto às ${horaDe(d.consultado_em)}` : "";
+  };
+
+  const agendar = () => {
+    clearTimeout(espera);
+    if (!acompanhando()) return;
+    espera = setTimeout(() => {
+      if (!el.isConnected) return; // a pessoa saiu desta conversa
+      passo += 1;
+      void buscar();
+    }, ESPERAS_S[passo] * 1000);
+  };
+
+  const buscar = async (): Promise<void> => {
+    if (buscando) return;
+    buscando = true;
+    clearTimeout(espera);
+    pintar();
+    const r = await chamar(o.ferramenta, o.args);
+    buscando = false;
+    const novo = r.isError ? null : dadosDe(r);
+    erro = novo ? null : textoDe(r) || "Não deu para atualizar a conversa.";
+    if (novo) {
+      dados = novo;
+      o.aoMudar(novo);
+      agendar(); // erro para as buscas automáticas: o botão continua lá
+    }
+    pintar();
+  };
+
+  pintar();
+  const vistoEm = Date.parse(String(dados?.consultado_em ?? ""));
+  const enviadaEm = Date.parse(String(enviada()?.em ?? "")) || 0;
+  if (Date.now() - vistoEm < DADO_VELHO_MS && vistoEm >= enviadaEm) agendar();
+  else setTimeout(() => void buscar());
+  return el;
+}
+
+/** Botões da conversa no conector de consultas (o de envio não tem ficha nem compositor). */
+function acoesDaConversa(d: Dados): Filho[] {
+  if (typeof d.lead_id !== "string") return [h("span", { class: "item-meta" }, "Fora do cadastro: para responder, use /easy-whatsapp no chat.")];
+  // O envio vai para o número do cadastro (responsável, senão atleta), que pode não ser o desta conversa.
+  const rotuloEnvio = d.responder_neste_numero === false ? "Escrever para o responsável" : "Responder";
+  return [
+    h("button", { type: "button", class: "primario", onclick: () => abrirCompositor({ id: d.lead_id, athlete_name: d.atleta, guardian_name: d.responsavel, guardian_whatsapp: d.destino_resposta ?? d.telefone }, "whatsapp") }, rotuloEnvio),
+    h("button", { type: "button", onclick: () => void abrir("dossie_lead", { id: d.lead_id }) }, "Ficha"),
+  ];
+}
+
+function telaConversa(d: Dados, v: Visao): HTMLElement {
+  return conversaViva({
+    ferramenta: "conversa_whatsapp",
+    args: v.args,
+    inicial: d,
+    aoMudar: (novo) => (v.resultado = { ...v.resultado, content: [{ type: "text", text: JSON.stringify(novo) }] }),
+    acoes: acoesDaConversa,
+  });
+}
+
+/** Depois do /easy-whatsapp: a conversa do número que recebeu, só com o que a tela busca (o Claude não vê). */
+function telaEnvio(d: Dados, v: Visao): HTMLElement {
+  const ui = (v.ui ??= {});
+  const alvo = typeof v.args.lead_id === "string" ? { lead_id: v.args.lead_id } : typeof v.args.telefone === "string" ? { telefone: v.args.telefone } : null;
   return h("div", { class: "form" },
-    h("p", { class: "subtitulo" }, `${texto(d.responsavel)} · ${texto(d.telefone)}`),
-    d.aviso ? h("div", { class: "aviso aviso-info" }, texto(d.aviso)) : null,
-    msgs.length === 0 ? vazio("Nenhuma mensagem no espelho para este número.") :
-      h("div", { class: "chat", role: "log", "aria-label": "Mensagens" }, ...msgs.map((m) =>
-        h("div", { class: `bolha ${m.de === "equipe" ? "bolha-equipe" : "bolha-familia"}` }, m.texto ? String(m.texto) : `[${rotulo(m.tipo) ?? "mensagem"}]`, h("span", { class: "bolha-hora" }, dataHora(m.em))))),
-    h("div", { class: "acoes" }, h("button", { type: "button", class: "primario", onclick: () => abrirCompositor({ id: d.lead_id, athlete_name: d.atleta, guardian_name: d.responsavel, guardian_whatsapp: d.telefone }, "whatsapp") }, "Responder")),
+    h("div", { class: "aviso aviso-ok" }, texto(d.mensagem)),
+    alvo
+      ? conversaViva({
+          ferramenta: "acompanhar_conversa",
+          args: alvo,
+          inicial: ui.conversa ? obj(ui.conversa) : null,
+          enviada: typeof v.args.mensagem === "string" ? { texto: v.args.mensagem.trim(), em: typeof d.enviado_em === "string" ? d.enviado_em : null } : null,
+          aoMudar: (novo) => (ui.conversa = novo),
+        })
+      : null,
+    h("p", { class: "item-meta" }, "Para escrever de novo, use /easy-whatsapp no chat."),
   );
 }
 
@@ -841,50 +1122,138 @@ function telaSaude(d: Dados): HTMLElement {
 
 // ─── Caixas (WhatsApp, e-mail) e Fluxos — só visualização ──────────────
 
-const ESTADOS_WHATSAPP: { chave: string; titulo: string; vazio: string }[] = [
+const ABAS_WHATSAPP: { chave: string; titulo: string; vazio: string }[] = [
+  { chave: "todas", titulo: "Todas", vazio: "Nenhuma conversa no período." },
   { chave: "aguardando_voce", titulo: "Esperando você", vazio: "Nenhuma família esperando resposta." },
-  { chave: "primeiro_contato_sem_resposta", titulo: "1º contato sem resposta", vazio: "Nenhum primeiro contato sem resposta." },
+  { chave: "primeiro_contato_sem_resposta", titulo: "Nunca respondidas", vazio: "Nenhum primeiro contato sem resposta." },
   { chave: "link_respondido_sem_agendar", titulo: "Respondeu ao link, não agendou", vazio: "Ninguém nessa situação." },
   { chave: "aguardando_familia", titulo: "Esperando a família", vazio: "Nenhuma conversa esperando a família." },
 ];
+const POR_ESTADO_MAXIMO = 100;
 
 const porcento = (v: unknown): string | null => (num(v) === null ? null : `${String(v).replace(".", ",")}%`);
 
 const PERIODOS_TEXTO: Record<string, string> = { "7d": "Últimos 7 dias", "30d": "Últimos 30 dias", "90d": "Últimos 90 dias", tudo: "Todo o histórico" };
 
-function itemWhatsapp(c: Dados): HTMLElement {
-  const nome = typeof c.nome === "string" && c.nome ? c.nome : `Número ${texto(c.telefone)}`;
-  const dias = num(c.dias_no_estado) ?? 0;
-  const filhos: Filho[] = [
-    h("div", { class: "item-topo" }, h("span", { class: "item-titulo" }, nome), chipClasse(c.classe_ia), chip(dias === 0 ? "hoje" : `há ${dias} dia(s)`, dias >= 2 ? "chip-alerta" : "")),
-    h("div", { class: "item-meta" }, `Última mensagem ${dataHora(c.ultima_mensagem_em)} · ${texto(c.telefone)}`),
-  ];
-  return typeof c.lead_id === "string"
-    ? itemClicavel(`Abrir conversa com ${nome}`, () => void abrir("conversa_whatsapp", { lead_id: c.lead_id }), ...filhos)
-    : h("li", { class: "item" }, ...filhos);
+/** Conversas da aba. Resultado antigo do chat (v2.3) trazia uma lista por situação, sem `conversas`. */
+function conversasDaAba(d: Dados, aba: string): Dados[] {
+  if (!Array.isArray(d.conversas)) return lista<Dados>(d[aba]).map((c) => ({ ...c, estado: aba }));
+  const conversas = lista<Dados>(d.conversas);
+  if (aba === "todas") return conversas.slice(0, num(d.recentes) ?? conversas.length);
+  // Nas filas, quem espera há mais tempo vem primeiro.
+  return conversas.filter((c) => (aba === "link_respondido_sem_agendar" ? c.link_respondido_sem_agendar === true : c.estado === aba)).reverse();
 }
 
-function telaCaixaWhatsapp(d: Dados): HTMLElement {
+function chipDaConversa(c: Dados): HTMLElement | null {
+  const dias = num(c.dias_no_estado) ?? 0;
+  const ha = dias === 0 ? "" : dias === 1 ? " há 1 dia" : ` há ${dias} dias`;
+  if (c.estado === "aguardando_voce") return dias >= 2 ? chip(`Esperando você${ha}`, "chip-alerta") : chip("Respondeu", "chip-ok");
+  if (c.estado === "primeiro_contato_sem_resposta") return chip(`Nunca respondida${ha}`, "chip-alerta");
+  if (c.situacao === "lida") return chip("Leu, não respondeu", "chip-morno");
+  if (c.situacao === "entregue") return chip("Recebeu, não respondeu");
+  if (c.situacao === "aguardando_entrega") return chip("Sem confirmação de entrega", "chip-morno");
+  return chip(`Sem resposta${ha}`);
+}
+
+const argsDaConversa = (c: Dados): Dados | null =>
+  typeof c.conversa_id === "string" ? { conversa_id: c.conversa_id } : typeof c.lead_id === "string" ? { lead_id: c.lead_id } : null;
+
+function linhaConversa(c: Dados, aberta: boolean, aoAbrir: (args: Dados) => void): HTMLElement {
+  const nome = typeof c.nome === "string" && c.nome ? c.nome : `Número ${texto(c.telefone)}`;
+  const args = argsDaConversa(c);
+  const previa = typeof c.previa === "string" && c.previa ? c.previa : c.tipo && c.tipo !== "text" ? `[${rotulo(c.tipo)}]` : texto(c.telefone);
+  return h("li", null, h("button", { type: "button", class: "linha", "aria-current": aberta ? "true" : undefined, disabled: !args, onclick: () => { if (args) aoAbrir(args); } },
+    avatar(c.nome),
+    h("span", { class: "linha-corpo" },
+      h("span", { class: "linha-topo" }, h("span", { class: "linha-nome" }, nome), h("span", { class: "item-meta" }, quando(c.ultima_mensagem_em))),
+      h("span", { class: "linha-previa" }, tique(c.situacao), h("span", null, previa)),
+      h("span", { class: "chips" }, chipDaConversa(c), chipClasse(c.classe_ia)))));
+}
+
+/** Refaz a consulta na mesma tela (busca, "ver mais"): erro não apaga o que já estava lá. */
+async function trocarConsulta(v: Visao, args: Dados, ui: Dados): Promise<void> {
+  avisar("info", "Buscando conversas…");
+  const r = await chamar(v.ferramenta, args);
+  if (r.isError) return avisar("erro", textoDe(r) || "Não deu para buscar as conversas.");
+  Object.assign(v, { args, resultado: r, ui });
+  aviso = null;
+  desenhar();
+}
+
+function buscaConversas(d: Dados, v: Visao): HTMLElement {
+  const campo = h("input", { type: "search", name: "busca", maxlength: "80", placeholder: "Nome ou número", "aria-label": "Buscar conversa por nome ou número", value: typeof d.busca === "string" ? d.busca : "" });
+  const buscar = (busca: string) => void trocarConsulta(v, busca ? { busca } : {}, {});
+  return h("form", { class: "busca", role: "search", onsubmit: (e: Event) => { e.preventDefault(); buscar(campo.value.trim()); } },
+    campo,
+    h("button", { type: "submit" }, "Buscar"),
+    d.busca ? h("button", { type: "button", class: "link", onclick: () => buscar("") }, "Limpar") : null);
+}
+
+function telaCaixaWhatsapp(d: Dados, v: Visao): HTMLElement {
+  const ui = (v.ui ??= {});
   const totais = obj(d.totais);
-  let atual = Math.max(0, ESTADOS_WHATSAPP.findIndex((e) => (num(totais[e.chave]) ?? 0) > 0));
-  const abas = h("div", { class: "abas", role: "tablist", "aria-label": "Situação das conversas" });
-  const corpo = h("div", { role: "tabpanel" });
-  const pintar = () => {
-    abas.replaceChildren(...ESTADOS_WHATSAPP.map((e, i) =>
-      h("button", { type: "button", role: "tab", "aria-selected": i === atual ? "true" : "false", class: `aba ${i === atual ? "ativo" : ""}`, onclick: () => { atual = i; pintar(); } },
-        `${e.titulo} · ${texto(totais[e.chave])}`)));
-    const estado = ESTADOS_WHATSAPP[atual];
-    const itens = lista<Dados>(d[estado.chave]);
-    const total = num(totais[estado.chave]) ?? 0;
-    const conteudo: Node[] = [itens.length === 0 ? vazio(estado.vazio) : h("ul", { class: "lista" }, ...itens.map(itemWhatsapp))];
-    if (total > itens.length) conteudo.push(h("p", { class: "item-meta" }, `Mostrando ${itens.length} de ${total}.`));
-    corpo.replaceChildren(...conteudo);
+  const disponiveis = ABAS_WHATSAPP.filter((a) => a.chave in totais);
+  const abas = h("div", { class: "abas", role: "group", "aria-label": "Situação das conversas" });
+  const listaEl = h("div", { class: "caixa-lista" });
+  const painel = h("div", { class: "caixa-conversa" });
+  const caixa = h("div", { class: "caixa" }, listaEl, painel);
+
+  const abrirConversa = (args: Dados, inicial: Dados | null = null) => {
+    ui.aberta = args;
+    ui.conversa = inicial;
+    caixa.classList.add("caixa-aberta");
+    painel.replaceChildren(conversaViva({
+      ferramenta: "conversa_whatsapp",
+      args,
+      inicial,
+      // A resposta de uma conversa já trocada não pode ficar guardada na linha da outra.
+      aoMudar: (novo) => { if (ui.aberta === args) ui.conversa = novo; },
+      acoes: acoesDaConversa,
+      aoVoltar: () => {
+        ui.aberta = ui.conversa = null;
+        caixa.classList.remove("caixa-aberta");
+        painel.replaceChildren();
+        // O teclado volta para a linha de onde a pessoa saiu.
+        const linha = [...listaEl.querySelectorAll<HTMLElement>(".linha")].findIndex((x) => x.getAttribute("aria-current") === "true");
+        pintar();
+        listaEl.querySelectorAll<HTMLElement>(".linha")[linha]?.focus();
+      },
+    }));
   };
+
+  const pintar = () => {
+    const aba = disponiveis.find((a) => a.chave === ui.aba) ?? disponiveis[0] ?? ABAS_WHATSAPP[0];
+    abas.replaceChildren(...disponiveis.map((a) =>
+      h("button", { type: "button", "aria-pressed": a === aba ? "true" : "false", class: `aba ${a === aba ? "ativo" : ""}`, onclick: () => { ui.aba = a.chave; pintar(); } },
+        `${a.titulo} · ${texto(totais[a.chave])}`)));
+    const itens = conversasDaAba(d, aba.chave);
+    const total = num(totais[aba.chave]) ?? 0;
+    const daVez = JSON.stringify(ui.aberta ?? null);
+    const temMais = total > itens.length && v.args.por_estado !== POR_ESTADO_MAXIMO;
+    const abrirLinha = (args: Dados) => {
+      const rolagem = listaEl.querySelector(".linhas")?.scrollTop ?? 0;
+      abrirConversa(args);
+      pintar();
+      const linhas = listaEl.querySelector(".linhas");
+      if (linhas) linhas.scrollTop = rolagem;
+      painel.querySelector<HTMLElement>(".conversa")?.focus({ preventScroll: true });
+    };
+    listaEl.replaceChildren(
+      itens.length === 0
+        ? vazio(d.busca ? "Nenhuma conversa com esse nome ou número." : aba.vazio)
+        : h("ul", { class: "linhas", "aria-label": aba.titulo }, ...itens.map((c) => linhaConversa(c, JSON.stringify(argsDaConversa(c)) === daVez, abrirLinha))),
+      ...(total > itens.length ? [h("div", { class: "acoes linhas-pe" }, h("span", { class: "item-meta" }, `Mostrando ${itens.length} de ${total}.`),
+        temMais ? h("button", { type: "button", class: "link", onclick: () => void trocarConsulta(v, { ...v.args, por_estado: POR_ESTADO_MAXIMO }, { aba: aba.chave }) }, "Ver mais") : h("span", { class: "item-meta" }, "Use a busca para achar as outras."))] : []));
+  };
+
+  if (ui.aberta) abrirConversa(obj(ui.aberta), ui.conversa ? obj(ui.conversa) : null);
   pintar();
   return h("div", { class: "form" },
-    h("p", { class: "subtitulo" }, PERIODOS_TEXTO[String(d.periodo)] ?? texto(d.periodo)),
-    abas, corpo,
-    d.observacao ? h("p", { class: "item-meta" }, texto(d.observacao)) : null,
+    Array.isArray(d.conversas) ? buscaConversas(d, v) : null,
+    abas,
+    d.aviso ? h("div", { class: "aviso aviso-atencao" }, texto(d.aviso)) : null,
+    caixa,
+    h("p", { class: "item-meta" }, `${PERIODOS_TEXTO[String(d.periodo)] ?? texto(d.periodo)}. Grupos ficam de fora.`),
   );
 }
 
@@ -1035,6 +1404,10 @@ function telaCompositor(d: Dados, v: Visao): HTMLElement {
       links,
     ],
     extras: [inserirLink],
+    depois: () =>
+      v.ui?.canal === "whatsapp"
+        ? h("button", { type: "button", onclick: () => void abrir("conversa_whatsapp", { lead_id: leadId }) }, "Ver se recebeu e respondeu")
+        : null,
     botao: {
       rotulo: "Enviar",
       concluido: "Enviado ✓",
@@ -1045,8 +1418,13 @@ function telaCompositor(d: Dados, v: Visao): HTMLElement {
         if (canal === "email" && !assunto.value.trim()) return "Informe o assunto do e-mail.";
         return null;
       },
-      executar: (idem) =>
-        executarAcao("acao_enviar_mensagem", { lead_id: leadId, canal, mensagem: mensagem.value.trim(), assunto: canal === "email" ? assunto.value.trim() : undefined }, idem),
+      executar: async (idem) => {
+        v.ui = { canal };
+        const enviada: EnvioRecente = { texto: mensagem.value.trim(), em: new Date().toISOString() };
+        const r = await executarAcao("acao_enviar_mensagem", { lead_id: leadId, canal, mensagem: enviada.texto, assunto: canal === "email" ? assunto.value.trim() : undefined }, idem);
+        if (r.ok && canal === "whatsapp") enviosDaTela.set(leadId, enviada);
+        return r;
+      },
       contar: () => `enviou ${canal === "whatsapp" ? "um WhatsApp" : "um e-mail"} para a família de ${citar(atleta)}: ${citar(mensagem.value.trim().slice(0, 300))}`,
     },
   });
@@ -1105,6 +1483,8 @@ interface OpcoesQuadro {
   campos?: HTMLElement[];
   /** Botões ao lado do principal que também travam durante a execução. */
   extras?: HTMLElement[];
+  /** O próximo passo, mostrado só depois de concluir. */
+  depois?: () => HTMLElement | null;
   botao: Omit<OpcoesBotao, "umClique" | "confirmar" | "aoConcluir" | "chave" | "aoIniciar" | "aoFalhar"> & {
     contar: (r: Resultado) => string;
   };
@@ -1115,7 +1495,8 @@ function quadroPreparado(v: Visao, d: Dados, o: OpcoesQuadro): HTMLElement {
   if (v.concluido) {
     return h("div", { class: "form" },
       v.concluido.resumo ? h("section", { class: "cartao" }, h("p", { class: "texto-longo", style: "margin:0" }, v.concluido.resumo)) : null,
-      h("div", { class: `aviso aviso-${v.concluido.tipo}` }, v.concluido.mensagem));
+      h("div", { class: `aviso aviso-${v.concluido.tipo}` }, v.concluido.mensagem),
+      v.concluido.tipo === "info" ? null : o.depois?.());
   }
   const resumo = o.resumo.length ? h("section", { class: "cartao form" }, ...o.resumo) : null;
   if (quadroExpirado(d)) return h("div", { class: "form" }, resumo, h("div", { class: "aviso aviso-info" }, QUADRO_VENCIDO));
@@ -1123,6 +1504,7 @@ function quadroPreparado(v: Visao, d: Dados, o: OpcoesQuadro): HTMLElement {
   const extras = o.extras ?? [];
   const faixa = h("div", { class: "aviso aviso-info" }, o.faixa ?? "Proposto pelo Claude — confira antes de confirmar. Nada acontece até você clicar Confirmar.");
   const indisponivel = h("div", { class: "aviso aviso-atencao", hidden: true });
+  const proximo = h("div", { class: "acoes" });
   let executando = false;
   const descartar = h("button", { type: "button", class: "link" }, "Descartar");
   descartar.addEventListener("click", () => {
@@ -1159,6 +1541,8 @@ function quadroPreparado(v: Visao, d: Dados, o: OpcoesQuadro): HTMLElement {
       v.concluido = { tipo: r.atencao ? "atencao" : "ok", mensagem: r.mensagem, resumo: o.descrever() };
       faixa.hidden = true;
       indisponivel.hidden = true;
+      const depois = o.depois?.();
+      if (depois) proximo.replaceChildren(depois);
       void contarAoClaude(contar(r));
     },
   });
@@ -1174,6 +1558,7 @@ function quadroPreparado(v: Visao, d: Dados, o: OpcoesQuadro): HTMLElement {
     ...campos,
     indisponivel,
     h("div", { class: "acoes" }, ...extras, botao, descartar),
+    proximo,
   );
 }
 
@@ -1333,6 +1718,7 @@ const TELAS: Record<string, (d: Dados, v: Visao) => HTMLElement> = {
   listar_deals: telaPipeline,
   painel_executivo: telaPainel,
   conversa_whatsapp: telaConversa,
+  enviar_whatsapp: telaEnvio,
   agenda_reunioes: telaAgenda,
   tarefas_abertas: telaTarefas,
   cobranca_parcelas: telaCobranca,
@@ -1391,6 +1777,8 @@ app.ontoolresult = (r) => {
   if (pilha.length === 0) pilha.push(visao);
   else pilha[0] = visao;
   desenhar();
+  // O conector de envio não tem sessão de ações: a tela dele só acompanha a conversa.
+  if (visao.ferramenta === "enviar_whatsapp") return;
   // Carrega rótulos de etapa e o token cedo: nada de botão "morto" na 1ª ação.
   void obterSessao().then(() => desenhar());
 };

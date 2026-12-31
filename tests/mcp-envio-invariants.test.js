@@ -6,7 +6,8 @@
 // Pedido do dono em 30/12/2026: enviar WhatsApp/e-mail pelo chat, para lead ou
 // qualquer contato informado, sem atrapalhar a conversa normal. É a ÚNICA
 // superfície em que o modelo dispara uma ação — por isso é separada e estreita:
-//   1. só três ferramentas (buscar contato mascarado, WhatsApp, e-mail);
+//   1. só três ferramentas para o modelo (buscar contato mascarado, WhatsApp,
+//      e-mail) + uma que só a TELA chama (a conversa do número que recebeu);
 //   2. as de envio pedem permissão no Claude (destructiveHint) e só valem com
 //      o comando — a descrição e as instruções dizem isso;
 //   3. passam pelo núcleo das ações (cliente claude.ai, chave própria, limites,
@@ -25,15 +26,19 @@ const crm = (...p) => fs.readFileSync(path.join(__dirname, '..', 'apps', 'crm', 
 const mcp = (f) => crm('src', 'lib', 'mcp', f);
 const envio = mcp('envio.ts');
 const acoes = mcp('acoes.ts');
-const blocos = envio.split('server.registerTool(').slice(1);
+const blocos = envio.split(/server\.registerTool\(|registerAppTool\(\s*server,/).slice(1);
 const bloco = (nome) => blocos.find((b) => new RegExp(`^\\s*"${nome}"`).test(b)) ?? '';
 
-test('1: só busca de contato mascarado e os dois envios', () => {
-  assert.deepEqual(blocos.map((b) => (b.match(/^\s*"(\w+)"/) ?? [])[1]).sort(), ['buscar_contato', 'enviar_email', 'enviar_whatsapp'], 'ferramenta nova no conector de envio? revise este guard e o texto do consentimento');
+test('1: só busca de contato mascarado, os dois envios e o acompanhamento da tela', () => {
+  assert.deepEqual(blocos.map((b) => (b.match(/^\s*"(\w+)"/) ?? [])[1]).sort(), ['acompanhar_conversa', 'buscar_contato', 'enviar_email', 'enviar_whatsapp'], 'ferramenta nova no conector de envio? revise este guard e o texto do consentimento');
   const busca = bloco('buscar_contato');
   assert.match(busca, /annotations: ANOTACAO_LEITURA,/);
   assert.match(busca, /whatsapp: mascararContato\(/);
   assert.match(busca, /email: mascararContato\(/);
+  const conversa = bloco('acompanhar_conversa');
+  assert.match(conversa, /annotations: ANOTACAO_LEITURA,\s*_meta: META_SO_TELA,/, 'a conversa da família é da tela, não do modelo');
+  assert.match(conversa, /telefone: mascararContato\(/);
+  assert.match(envio, /registrarTela\(server, origem, CAMINHO_MCP_ENVIO\);/, 'com o endereço do outro conector o Claude recusa a tela');
   assert.ok(!/\.(insert|update|upsert|delete|rpc)\(/.test(envio), 'envio.ts escreve no banco direto (use as server actions)');
   assert.ok(!/supabase-admin|sessao-delegada|executarComoUsuario/.test(envio), 'envio.ts não abre sessão nem service role: quem faz isso é acoes.ts');
 });
@@ -80,7 +85,8 @@ test('3: envio passa pelo núcleo das ações, com chave própria e limites', ()
 
 test('4: um destino por chamada; número ambíguo é recusado; só o CEO envia', () => {
   for (const nome of ['enviar_whatsapp', 'enviar_email']) assert.match(bloco(nome), /const erro = destinoUnico\(/, `${nome}: aceita dois destinos`);
-  assert.match(bloco('enviar_whatsapp'), /destinoInformado\(telefone \?\? "", nome\);\s*\n\s*if \("erro" in destino\) return falha\(destino\.erro\);/);
+  assert.match(envio, /const destinoWhatsApp = async \([^)]*\) =>\s*leadId \? destinoDoLead\(ctx, leadId, "whatsapp"\) : destinoInformado\(telefone \?\? "", nome\);/);
+  assert.match(bloco('enviar_whatsapp'), /await destinoWhatsApp\(ctx, lead_id, telefone, nome\);\s*\n\s*if \("erro" in destino\) return falha\(destino\.erro\);/);
   assert.ok(!/z\.array\(/.test(envio), 'lista de destinos = disparo em massa');
   const direta = crm('src', 'lib', 'actions', 'mensagem-direta.ts');
   const avulso = direta.slice(direta.indexOf('export async function enviarWhatsAppParaNumero('));

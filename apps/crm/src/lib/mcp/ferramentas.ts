@@ -39,7 +39,7 @@ import { META_TELA, registrarTela } from "./tela";
 // número parcial apresentado como total.
 // ════════════════════════════════════════════════════════════════════════
 
-const VERSAO_SERVIDOR = "2.3.0";
+const VERSAO_SERVIDOR = "2.4.0";
 const FUNIL_DIAS_PADRAO = 30;
 const FUNIL_DIAS_MAX = 365;
 const FILA_LIMITE_PADRAO = 20;

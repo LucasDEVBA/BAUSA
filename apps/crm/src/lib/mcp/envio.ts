@@ -1,3 +1,4 @@
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -6,7 +7,7 @@ import { enviarWhatsAppParaNumero } from "@/lib/actions/mensagem-direta";
 import { montarFiltroBusca } from "@/lib/revisao-leads";
 
 import { executarRegistrada, REGRAS_ENVIO_DIRETO, type ResultadoAcao } from "./acoes";
-import { type ContextoMcp } from "./auth";
+import { CAMINHO_MCP_ENVIO, type ContextoMcp } from "./auth";
 import {
   ANOTACAO_LEITURA,
   executar,
@@ -18,7 +19,9 @@ import {
   type ResultadoFerramenta,
 } from "./comum";
 import { conteudoPorEndereco, conteudoPorLead, lerContatoLead, type CanalEnvio } from "./contato-envio";
+import { grafiasDoTelefone, lerConversa } from "./conversa";
 import { JANELA_DUPLICATA_MS } from "./limites";
+import { META_SO_TELA, META_TELA, registrarTela } from "./tela";
 import { destinoDoCadastro, normalizarDestinoWhatsApp } from "./telefone";
 
 // ════════════════════════════════════════════════════════════════════════
@@ -34,11 +37,14 @@ import { destinoDoCadastro, normalizarDestinoWhatsApp } from "./telefone";
 //   • o núcleo das ações (acoes.ts): cliente claude.ai, chave própria em
 //     /automacoes, limites por hora, anti-duplicata e trilha em mcp_acoes;
 //   • um destino por chamada, sem lista, anexo, link especial ou grupo.
-// Nada do CRM sai por aqui além de nome e contato MASCARADO (buscar_contato).
+// Para o MODELO, nada do CRM sai por aqui além de nome e contato MASCARADO
+// (buscar_contato). Depois do /easy-whatsapp abre a tela do Easy Control com a
+// conversa daquele número (recebeu? leu? respondeu?): quem busca é a TELA, por
+// `acompanhar_conversa`, que o modelo não enxerga (pedido do dono, 30/12/2026).
 // Guard: tests/mcp-envio-invariants.test.js.
 // ════════════════════════════════════════════════════════════════════════
 
-const VERSAO_SERVIDOR = "1.0.0";
+const VERSAO_SERVIDOR = "1.1.0";
 const NOME_MIN = 2;
 const NOME_MAX = 80;
 /** Teto de `nome` em enviarWhatsAppParaNumero: nome longo no cadastro não pode barrar o envio. */
@@ -47,6 +53,7 @@ const CONTATOS_MAX = 5;
 const WHATSAPP_MAX = 2000;
 const EMAIL_MAX = 10_000;
 const ASSUNTO_MAX = 200;
+const CONVERSA_MAX = 20;
 
 const ANOTACAO_ENVIO_DIRETO = {
   readOnlyHint: false,
@@ -67,10 +74,10 @@ export const INSTRUCOES_ENVIO = [
   "Destino: um lead cadastrado (ache com `buscar_contato` e use o id) ou o número/e-mail que a própria pessoa escreveu no chat.",
   "Se o nome trouxer mais de um contato, ou nenhum, pergunte antes de enviar. Nunca invente nem complete número ou e-mail.",
   "Se a pessoa ditou o texto, envie exatamente o que ela ditou. Se deu só a ideia, escreva curto, em português, no tom dela, sem prometer bolsa.",
-  "Um destino por envio, um envio de cada vez: espere o resultado antes do próximo. Não envie a mesma mensagem para uma lista: para volume existe o Engine.",
+  "Um destino por envio, um de cada vez. Não envie a mesma mensagem para uma lista: para volume existe o Engine.",
   "Se o número for recusado por estar incompleto ou ambíguo, pergunte à pessoa; não tente outra grafia por conta própria.",
-  "Depois do resultado, diga para quem foi e repita o texto enviado. \"Enviado\" quer dizer aceito pelo serviço de envio: não confirme entrega nem leitura.",
   "Se falhar, conte o motivo e não tente de novo sozinho.",
+  "Depois do resultado, diga em uma linha para quem foi. No WhatsApp abre a tela da conversa, que mostra se a pessoa recebeu, leu e respondeu: não desenhe cartão nem espelho da mensagem, e não afirme entrega ou leitura por conta própria. No e-mail, repita o texto enviado.",
 ].join(" ");
 
 interface Destino {
@@ -110,7 +117,14 @@ function traduzir(
   r: { success: boolean; error?: string; detalhe?: string; incerto?: boolean },
 ): ResultadoAcao {
   const rotulo = canal === "whatsapp" ? "WhatsApp" : "E-mail";
-  if (r.success) return { ok: true, mensagem: `${rotulo} enviado para ${destino.quem}.${r.detalhe ? ` ${r.detalhe}` : ""}` };
+  if (r.success) {
+    return {
+      ok: true,
+      mensagem: `${rotulo} enviado para ${destino.quem}.${r.detalhe ? ` ${r.detalhe}` : ""}`,
+      // A tela usa para não confundir esta mensagem com uma igual de outro dia.
+      dados: { enviado_em: new Date().toISOString() },
+    };
+  }
   // As actions dizem "Tente novamente" para quem está na tela; aqui quem lê é
   // o modelo, e repetir um envio em dúvida faria a pessoa receber duas vezes.
   const motivo = (r.error ?? "Falha no envio.").replace(/\s*Tente novamente[^.]*\./i, "");
@@ -212,8 +226,12 @@ function registrarBusca(server: McpServer, ctx: ContextoServidor): void {
   );
 }
 
+const destinoWhatsApp = async (ctx: ContextoServidor, leadId: string | undefined, telefone: string | undefined, nome?: string) =>
+  leadId ? destinoDoLead(ctx, leadId, "whatsapp") : destinoInformado(telefone ?? "", nome);
+
 function registrarWhatsApp(server: McpServer, ctx: ContextoServidor): void {
-  server.registerTool(
+  registerAppTool(
+    server,
     "enviar_whatsapp",
     {
       title: "Enviar WhatsApp",
@@ -227,16 +245,48 @@ function registrarWhatsApp(server: McpServer, ctx: ContextoServidor): void {
         mensagem: z.string().trim().min(1).max(WHATSAPP_MAX).describe("Texto exato que será enviado"),
       },
       annotations: ANOTACAO_ENVIO_DIRETO,
+      _meta: META_TELA,
     },
     ({ lead_id, telefone, nome, mensagem }) =>
       executar(ctx, "enviar_whatsapp", async () => {
         const erro = destinoUnico(lead_id, telefone, "número");
         if (erro) return falha(erro);
-        const destino = lead_id ? await destinoDoLead(ctx, lead_id, "whatsapp") : destinoInformado(telefone ?? "", nome);
+        const destino = await destinoWhatsApp(ctx, lead_id, telefone, nome);
         if ("erro" in destino) return falha(destino.erro);
         return enviar(ctx, "whatsapp", destino, { mensagem }, async () =>
           traduzir("whatsapp", destino, await enviarWhatsAppParaNumero({ telefone: destino.endereco, nome: destino.nome, mensagem })),
         );
+      }),
+  );
+}
+
+/** Só a tela chama: a conversa do número que acabou de receber o envio. Não vai para o modelo. */
+function registrarAcompanhamento(server: McpServer, ctx: ContextoServidor): void {
+  registerAppTool(
+    server,
+    "acompanhar_conversa",
+    {
+      title: "Acompanhar a conversa do envio",
+      description: "Uso interno da tela do Easy Control: mostra se a pessoa recebeu, leu e respondeu.",
+      inputSchema: {
+        lead_id: z.uuid().optional(),
+        telefone: z.string().trim().max(30).optional(),
+      },
+      annotations: ANOTACAO_LEITURA,
+      _meta: META_SO_TELA,
+    },
+    ({ lead_id, telefone }) =>
+      executar(ctx, "acompanhar_conversa", async () => {
+        const erro = destinoUnico(lead_id, telefone, "número");
+        if (erro) return falha(erro);
+        const destino = await destinoWhatsApp(ctx, lead_id, telefone);
+        if ("erro" in destino) return falha(destino.erro);
+        try {
+          const { dados, nomeWhatsapp } = await lerConversa(ctx.supabase, grafiasDoTelefone(destino.endereco), CONVERSA_MAX);
+          return ok({ nome: destino.nome ?? null, nome_whatsapp: nomeWhatsapp, telefone: mascararContato(destino.endereco), ...dados });
+        } catch (e) {
+          return falha(`Erro ao ler a conversa: ${e instanceof Error ? e.message : String(e)}`);
+        }
       }),
   );
 }
@@ -275,8 +325,10 @@ function registrarEmail(server: McpServer, ctx: ContextoServidor): void {
 export function criarServidorEnvio(contexto: ContextoMcp, origem: string): McpServer {
   const ctx: ContextoServidor = { ...contexto, origem };
   const server = new McpServer({ name: "easy-control-envio", version: VERSAO_SERVIDOR }, { instructions: INSTRUCOES_ENVIO });
+  registrarTela(server, origem, CAMINHO_MCP_ENVIO);
   registrarBusca(server, ctx);
   registrarWhatsApp(server, ctx);
+  registrarAcompanhamento(server, ctx);
   registrarEmail(server, ctx);
   return server;
 }
